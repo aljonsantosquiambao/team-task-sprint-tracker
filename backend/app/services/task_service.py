@@ -1,4 +1,4 @@
-
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -47,6 +47,10 @@ def create_task(
         **task_data,
         created_by=current_user.id,
     )
+
+    # Record completion date when created as COMPLETED.
+    if new_task.status == TaskStatus.COMPLETED:
+        new_task.completed_at = datetime.now(UTC)
 
     db.add(new_task)
     db.commit()
@@ -146,10 +150,12 @@ def update_task(
     is_admin = current_user.role == UserRole.ADMIN
 
     if not is_admin and "assignee_id" in update_data:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only administrators can assign tasks",
-        )
+        if update_data["assignee_id"] != task.assignee_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only administrators can change task assignments",
+            )
+        update_data.pop("assignee_id")
 
     protected_non_nullable_fields = {
         "title",
@@ -167,8 +173,25 @@ def update_task(
     if is_admin and "assignee_id" in update_data:
         validate_assignee(db, update_data["assignee_id"])
 
+    # Capture the previous status before updating.
+    previous_status = task.status
+
     for field, value in update_data.items():
         setattr(task, field, value)
+
+    # Record the actual completion timestamp.
+    if (
+        previous_status != TaskStatus.COMPLETED
+        and task.status == TaskStatus.COMPLETED
+    ):
+        task.completed_at = datetime.now(UTC)
+
+    # Clear the completion timestamp when a task is reopened.
+    elif (
+        previous_status == TaskStatus.COMPLETED
+        and task.status != TaskStatus.COMPLETED
+    ):
+        task.completed_at = None
 
     db.commit()
     db.refresh(task)

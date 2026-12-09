@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import enum
@@ -30,6 +31,18 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(
         String(150),
         nullable=False,
+    )
+
+    # Accomplishment Report: employee position
+    position: Mapped[str | None] = mapped_column(
+        String(150),
+        nullable=True,
+    )
+
+    # Accomplishment Report: employee office or division
+    office: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
     )
 
     email: Mapped[str] = mapped_column(
