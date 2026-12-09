@@ -30,6 +30,9 @@ class AccomplishmentReportResponse(BaseModel):
     full_name: str
     position: str | None = None
     office: str | None = None
+    division: str | None = None
+    default_approver_name: str | None = None
+    default_approver_position: str | None = None
     start_date: date
     end_date: date
     total_accomplishments: int

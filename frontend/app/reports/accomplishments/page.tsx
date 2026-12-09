@@ -14,6 +14,7 @@ import {
   Trash2,
   Search,
   Loader2,
+  UserRound,
 } from "lucide-react";
 
 import { useAuth } from "@/context/AuthContext";
@@ -154,6 +155,13 @@ useEffect(() => {
   // Reset generated report when filters change.
   function resetReport() {
     setReport(null);
+    setFullName("");
+    setPosition("");
+    setOffice("");
+    setApproverName("");
+    setApproverPosition("");
+    setApprovedDate("");
+    setSubmittedDate("");
     setAccomplishments([]);
     setShowPreview(false);
     setSuccess("");
@@ -193,6 +201,10 @@ useEffect(() => {
       setFullName(data.full_name);
       setPosition(data.position ?? "");
       setOffice(data.office ?? "");
+      setApproverName(data.default_approver_name ?? "");
+      setApproverPosition(data.default_approver_position ?? "");
+      setApprovedDate("");
+      setSubmittedDate("");
 
       setAccomplishments(
         data.accomplishments.map((item) => ({
@@ -391,6 +403,14 @@ useEffect(() => {
               Team Members
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => router.push("/profile")}
+            className="flex w-full items-center gap-3 rounded-lg px-4 py-3 text-slate-600 transition hover:bg-slate-50 hover:text-blue-700"
+          >
+            <UserRound size={19} className="shrink-0" />
+            My Profile
+          </button>
         </nav>
 
         <button

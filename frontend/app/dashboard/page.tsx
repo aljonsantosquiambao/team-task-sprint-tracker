@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   Clock,
   AlertTriangle,
+  UserRound,
   LogOut,
 } from "lucide-react";
 
@@ -250,6 +251,14 @@ export default function DashboardPage() {
               Team Members
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => router.push("/profile")}
+            className="flex w-full items-center gap-3 rounded-lg px-4 py-3 text-slate-600 transition hover:bg-slate-50 hover:text-blue-700"
+          >
+            <UserRound size={19} className="shrink-0" />
+            My Profile
+          </button>
         </nav>
 
         <button
