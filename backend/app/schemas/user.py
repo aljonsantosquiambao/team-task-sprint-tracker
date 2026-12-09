@@ -15,6 +15,8 @@ class UserRegister(BaseModel):
 class UserResponse(BaseModel):
     id: UUID
     full_name: str
+    position: str | None = None
+    office: str | None = None
     email: EmailStr
     role: UserRole
     is_active: bool

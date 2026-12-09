@@ -1,4 +1,3 @@
-
 from datetime import datetime
 from uuid import UUID
 
@@ -39,6 +38,7 @@ class TaskResponse(BaseModel):
     status: TaskStatus
     priority: TaskPriority
     due_date: datetime | None
+    completed_at: datetime | None = None
     assignee_id: UUID | None
     created_by: UUID
     created_at: datetime

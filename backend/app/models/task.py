@@ -63,6 +63,13 @@ class Task(Base):
         nullable=True,
     )
 
+    # Accomplishment Report: actual task completion date
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        index=True,
+    )
+
     assignee_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,

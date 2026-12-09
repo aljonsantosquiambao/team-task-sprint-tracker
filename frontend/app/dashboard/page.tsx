@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import {
   LayoutDashboard,
+  FileText,
   ListTodo,
   Users,
   CheckCircle2,
@@ -228,6 +229,15 @@ export default function DashboardPage() {
           >
             <ListTodo size={19} />
             Tasks
+          </button>
+
+          <button
+            type="button"
+            onClick={() => router.push("/reports/accomplishments")}
+            className="flex w-full items-center gap-3 rounded-lg px-4 py-3 text-slate-600 transition hover:bg-slate-50 hover:text-blue-700"
+          >
+            <FileText size={19} />
+            Accomplishment Reports
           </button>
 
           {user.role === "ADMIN" && (
