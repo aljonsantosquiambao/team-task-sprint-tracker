@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.database import Base
 
 if TYPE_CHECKING:
+    from app.models.accomplishment_report import AccomplishmentReport
     from app.models.task import Task
 
 
@@ -99,4 +100,9 @@ class User(Base):
     assigned_tasks: Mapped[list[Task]] = relationship(
         back_populates="assignee",
         foreign_keys="Task.assignee_id",
+    )
+
+    accomplishment_reports: Mapped[list[AccomplishmentReport]] = relationship(
+        back_populates="user",
+        passive_deletes="all",
     )

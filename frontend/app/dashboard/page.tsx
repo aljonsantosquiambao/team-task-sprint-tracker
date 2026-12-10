@@ -12,6 +12,7 @@ import {
   Legend,
 } from "recharts";
 import {
+  History,
   LayoutDashboard,
   FileText,
   ListTodo,
@@ -239,6 +240,14 @@ export default function DashboardPage() {
           >
             <FileText size={19} />
             Accomplishment Reports
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push("/reports/history")}
+            className="flex w-full items-center gap-3 rounded-lg px-4 py-3 text-slate-600 transition hover:bg-slate-50 hover:text-blue-700"
+          >
+            <History size={19} />
+            Report History
           </button>
 
           {user.role === "ADMIN" && (

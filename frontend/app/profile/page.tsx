@@ -4,6 +4,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
+  History,
   LayoutDashboard,
   ListTodo,
   FileText,
@@ -88,6 +89,11 @@ export default function ProfilePage() {
       label: "Accomplishment Reports",
       href: "/reports/accomplishments",
       icon: FileText,
+    },
+          {
+      label: "Report History",
+      href: "/reports/history",
+      icon: History,
     },
     ...(user.role === "ADMIN"
       ? [

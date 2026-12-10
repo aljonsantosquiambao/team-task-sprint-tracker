@@ -11,7 +11,12 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from app.core.config import settings
 from app.db.database import Base
-from app.models import Task, User  # noqa: F401
+from app.models import (  # noqa: F401
+    AccomplishmentReport,
+    AccomplishmentReportItem,
+    Task,
+    User,
+)
 
 # Alembic configuration
 config = context.config
