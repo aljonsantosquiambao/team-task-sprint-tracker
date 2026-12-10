@@ -3,10 +3,11 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_admin
+from app.api.deps import get_current_user, require_admin
 from app.db.database import get_db
 from app.models.user import User
-from app.schemas.user import UserResponse
+from app.schemas.user import UserProfileUpdate, UserResponse
+from app.services.profile_service import update_user_profile
 
 router = APIRouter()
 
@@ -35,3 +36,21 @@ def get_users(
             "total": len(users),
         },
     }
+
+
+@router.patch(
+    "/me",
+    response_model=UserResponse,
+)
+def update_my_profile(
+    payload: UserProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Update the authenticated user's personal profile."""
+
+    return update_user_profile(
+        db=db,
+        current_user=current_user,
+        payload=payload,
+    )

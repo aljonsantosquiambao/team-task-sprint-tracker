@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import enum
@@ -12,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.database import Base
 
 if TYPE_CHECKING:
+    from app.models.accomplishment_report import AccomplishmentReport
     from app.models.task import Task
 
 
@@ -33,15 +33,33 @@ class User(Base):
         nullable=False,
     )
 
-    # Accomplishment Report: employee position
+    # Employee position
     position: Mapped[str | None] = mapped_column(
         String(150),
         nullable=True,
     )
 
-    # Accomplishment Report: employee office or division
+    # Employee office
     office: Mapped[str | None] = mapped_column(
         String(255),
+        nullable=True,
+    )
+
+    # Employee division or unit
+    division: Mapped[str | None] = mapped_column(
+        String(150),
+        nullable=True,
+    )
+
+    # Default accomplishment report approver
+    default_approver_name: Mapped[str | None] = mapped_column(
+        String(150),
+        nullable=True,
+    )
+
+    # Default accomplishment report approver position
+    default_approver_position: Mapped[str | None] = mapped_column(
+        String(150),
         nullable=True,
     )
 
@@ -82,4 +100,9 @@ class User(Base):
     assigned_tasks: Mapped[list[Task]] = relationship(
         back_populates="assignee",
         foreign_keys="Task.assignee_id",
+    )
+
+    accomplishment_reports: Mapped[list[AccomplishmentReport]] = relationship(
+        back_populates="user",
+        passive_deletes="all",
     )

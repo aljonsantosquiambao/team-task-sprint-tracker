@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.auth import router as auth_router
 from app.api.dashboard import router as dashboard_router
+from app.api.report_history import router as report_history_router
 from app.api.reports import router as reports_router
 from app.api.tasks import router as tasks_router
 from app.api.users import router as users_router
@@ -59,6 +60,13 @@ app.include_router(
     reports_router,
     prefix="/api/v1/reports",
     tags=["Reports"],
+)
+
+# Report History endpoints
+app.include_router(
+    report_history_router,
+    prefix="/api/v1/reports/history",
+    tags=["Report History"],
 )
 
 

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -14,11 +14,17 @@ import {
   Trash2,
   Search,
   Loader2,
+  UserRound,
+  Save,
+  Lock,
+  History,
 } from "lucide-react";
 
 import { useAuth } from "@/context/AuthContext";
 import { reportService } from "@/services/reportService";
 import { userService } from "@/services/userService";
+import { reportHistoryService } from "@/services/reportHistoryService";
+import type { ReportHistoryUpdate } from "@/types/reportHistory";
 
 import type { TeamMember } from "@/services/userService";
 
@@ -108,7 +114,11 @@ useEffect(() => {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const busy = isGenerating || isExporting;
+  const [isSaving, setIsSaving] = useState(false);
+  const [savedReportId, setSavedReportId] = useState<string | null>(null);
+  const [savedReportStatus, setSavedReportStatus] = useState<"DRAFT" | "FINALIZED" | null>(null);
+  const finalized = savedReportStatus === "FINALIZED";
+  const busy = isGenerating || isExporting || isSaving;
 
   // Authentication protection.
   useEffect(() => {
@@ -153,7 +163,16 @@ useEffect(() => {
 
   // Reset generated report when filters change.
   function resetReport() {
+    setSavedReportId(null);
+    setSavedReportStatus(null);
     setReport(null);
+    setFullName("");
+    setPosition("");
+    setOffice("");
+    setApproverName("");
+    setApproverPosition("");
+    setApprovedDate("");
+    setSubmittedDate("");
     setAccomplishments([]);
     setShowPreview(false);
     setSuccess("");
@@ -178,6 +197,9 @@ useEffect(() => {
       return;
     }
 
+    if (busy) return;
+    setSavedReportId(null);
+    setSavedReportStatus(null);
     setIsGenerating(true);
     setReport(null);
 
@@ -193,6 +215,10 @@ useEffect(() => {
       setFullName(data.full_name);
       setPosition(data.position ?? "");
       setOffice(data.office ?? "");
+      setApproverName(data.default_approver_name ?? "");
+      setApproverPosition(data.default_approver_position ?? "");
+      setApprovedDate("");
+      setSubmittedDate("");
 
       setAccomplishments(
         data.accomplishments.map((item) => ({
@@ -295,6 +321,58 @@ useEffect(() => {
     };
   }
 
+  function buildHistoryPayload(): ReportHistoryUpdate | null {
+    if (!report) return null;
+    const items = accomplishments.map(item => item.text.trim()).filter(Boolean);
+    if (items.length > 500 || items.some(item => item.length > 10000)) {
+      setError("Use at most 500 accomplishments, each up to 10,000 characters.");
+      return null;
+    }
+    if (submittedDate && approvedDate && approvedDate < submittedDate) {
+      setError("Approval date must not be earlier than submission date.");
+      return null;
+    }
+    return {
+      start_date: report.start_date,
+      end_date: report.end_date,
+      position: position.trim() || null,
+      office: office.trim() || null,
+      division: report.division ?? null,
+      approver_name: approverName.trim() || null,
+      approver_position: approverPosition.trim() || null,
+      submitted_date: submittedDate || null,
+      approved_date: approvedDate || null,
+      accomplishments: items,
+    };
+  }
+
+  async function persistReport(finalize: boolean) {
+    if (busy || finalized || !report) return;
+    setError("");
+    setSuccess("");
+    const payload = buildHistoryPayload();
+    if (!payload) return;
+    if (finalize && !buildPayload()) return;
+    if (finalize && !window.confirm("Finalize this report? It can no longer be edited or deleted.")) return;
+    setIsSaving(true);
+    try {
+      const saved = savedReportId
+        ? await reportHistoryService.updateReport(savedReportId, payload)
+        : await reportHistoryService.createReport({ ...payload, user_id: report.user_id });
+      setSavedReportId(saved.id);
+      setSavedReportStatus(saved.status);
+      if (finalize) {
+        const result = await reportHistoryService.finalizeReport(saved.id);
+        setSavedReportStatus(result.status);
+      }
+      setSuccess(finalize ? "Report finalized successfully." : "Draft saved successfully.");
+    } catch {
+      setError("Unable to complete the operation. Check Report History before retrying.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   function handlePreview() {
     const payload = buildPayload();
 
@@ -314,9 +392,11 @@ useEffect(() => {
     setIsExporting(true);
 
     try {
-      await reportService.downloadAccomplishments(
-        payload
-      );
+      if (finalized && savedReportId) {
+        await reportHistoryService.downloadReport(savedReportId, payload.start_date, payload.end_date);
+      } else {
+        await reportService.downloadAccomplishments(payload);
+      }
 
       setSuccess(
         "Accomplishment Report downloaded successfully."
@@ -381,6 +461,10 @@ useEffect(() => {
             Accomplishment Reports
           </button>
 
+          <button type="button" disabled={busy} onClick={() => router.push("/reports/history")} className={navClass}>
+            <History size={19} /> Report History
+          </button>
+
           {user.role === "ADMIN" && (
             <button
               type="button"
@@ -391,6 +475,14 @@ useEffect(() => {
               Team Members
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => router.push("/profile")}
+            className="flex w-full items-center gap-3 rounded-lg px-4 py-3 text-slate-600 transition hover:bg-slate-50 hover:text-blue-700"
+          >
+            <UserRound size={19} className="shrink-0" />
+            My Profile
+          </button>
         </nav>
 
         <button
@@ -563,7 +655,7 @@ useEffect(() => {
                   <input
                     value={position}
                     maxLength={150}
-                    disabled={busy}
+                    disabled={busy || finalized}
                     onChange={(event) =>
                       setPosition(event.target.value)
                     }
@@ -577,7 +669,7 @@ useEffect(() => {
                   <input
                     value={office}
                     maxLength={255}
-                    disabled={busy}
+                    disabled={busy || finalized}
                     onChange={(event) =>
                       setOffice(event.target.value)
                     }
@@ -605,7 +697,7 @@ useEffect(() => {
                 <button
                   type="button"
                   onClick={handleAddAccomplishment}
-                  disabled={busy}
+                  disabled={busy || finalized}
                   className="flex items-center gap-2 rounded-lg border border-blue-200 px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-50"
                 >
                   <Plus size={17} />
@@ -633,7 +725,7 @@ useEffect(() => {
 
                     <textarea
                       value={item.text}
-                      disabled={busy}
+                      disabled={busy || finalized}
                       aria-label={`Accomplishment ${index + 1}`}
                       onChange={(event) =>
                         handleUpdateAccomplishment(
@@ -648,7 +740,7 @@ useEffect(() => {
 
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || finalized}
                       onClick={() =>
                         handleRemoveAccomplishment(item.id)
                       }
@@ -688,7 +780,7 @@ useEffect(() => {
                   <input
                     type="date"
                     value={submittedDate}
-                    disabled={busy}
+                    disabled={busy || finalized}
                     onChange={(event) =>
                       setSubmittedDate(event.target.value)
                     }
@@ -701,7 +793,7 @@ useEffect(() => {
                   <input
                     value={approverName}
                     maxLength={150}
-                    disabled={busy}
+                    disabled={busy || finalized}
                     onChange={(event) =>
                       setApproverName(event.target.value)
                     }
@@ -715,7 +807,7 @@ useEffect(() => {
                   <input
                     value={approverPosition}
                     maxLength={150}
-                    disabled={busy}
+                    disabled={busy || finalized}
                     onChange={(event) =>
                       setApproverPosition(event.target.value)
                     }
@@ -729,7 +821,7 @@ useEffect(() => {
                   <input
                     type="date"
                     value={approvedDate}
-                    disabled={busy}
+                    disabled={busy || finalized}
                     onChange={(event) =>
                       setApprovedDate(event.target.value)
                     }
@@ -739,8 +831,23 @@ useEffect(() => {
               </div>
             </section>
 
+            {savedReportStatus && (
+              <p className="mt-6 text-sm font-semibold text-slate-700">
+                Saved status: {savedReportStatus}
+                {finalized && " — This report is locked."}
+              </p>
+            )}
             {/* Report Actions */}
             <div className="mt-6 flex flex-wrap justify-end gap-3">
+              <button type="button" disabled={busy || finalized} onClick={() => void persistReport(false)} className="flex items-center gap-2 rounded-lg border border-blue-300 px-5 py-3 text-sm font-semibold text-blue-700 disabled:opacity-50">
+                <Save size={18} /> {isSaving ? "Saving..." : "Save Draft"}
+              </button>
+              <button type="button" disabled={busy || finalized} onClick={() => void persistReport(true)} className="flex items-center gap-2 rounded-lg bg-emerald-700 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">
+                <Lock size={18} /> Finalize Report
+              </button>
+              <button type="button" disabled={busy} onClick={() => router.push("/reports/history")} className="flex items-center gap-2 rounded-lg border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700 disabled:opacity-50">
+                <History size={18} /> Report History
+              </button>
               <button
                 type="button"
                 onClick={handlePreview}
