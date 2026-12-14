@@ -22,6 +22,7 @@ import {
 
 import { useAuth } from "@/context/AuthContext";
 import { profileService } from "@/services/profileService";
+import AccountSecurity from "@/components/profile/AccountSecurity";
 import type { User } from "@/types/auth";
 
 function getFormValues(user: User) {
@@ -179,9 +180,9 @@ export default function ProfilePage() {
             My Profile
           </h1>
 
-          <p className="mt-2 text-sm text-slate-500">
-            Manage your personal information and
-            accomplishment report preferences.
+         <p className="mt-2 text-sm text-slate-500">
+            Manage your personal information, account security
+            and accomplishment report preferences.
           </p>
         </header>
 
@@ -312,6 +313,13 @@ function ProfileForm({
           </div>
         </div>
       </section>
+
+        {/* Account Security */}
+        <AccountSecurity
+          key={user.id}
+          user={user}
+          refreshUser={refreshUser}
+        />
 
       {success && (
         <div

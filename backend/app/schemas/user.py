@@ -30,6 +30,13 @@ class UserResponse(BaseModel):
     email: EmailStr
     role: UserRole
     is_active: bool
+
+    is_email_verified: bool
+    email_verified_at: datetime | None = None
+
+    is_email_otp_enabled: bool
+    password_changed_at: datetime | None = None
+
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

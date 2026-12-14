@@ -1,16 +1,22 @@
-
 "use client";
 
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ListTodo, Eye, EyeOff, UserPlus } from "lucide-react";
+import {
+  ListTodo,
+  Eye,
+  EyeOff,
+  UserPlus,
+  MailCheck,
+  Loader2,
+} from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import type { RegisterRequest } from "@/types/auth";
 
 export default function RegisterPage() {
   const router = useRouter();
-  const { register } = useAuth();
+  const { register, cancelLoginOtp, isLoading } = useAuth();
 
   const [formData, setFormData] = useState<RegisterRequest>({
     full_name: "",
@@ -39,10 +45,25 @@ export default function RegisterPage() {
     event: React.FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
+
+    if (isSubmitting || isLoading) {
+      return;
+    }
+
     setError("");
 
-    if (formData.password.length < 8) {
-      setError("Password must contain at least 8 characters.");
+    if (formData.full_name.trim().length < 2) {
+      setError("Please enter your full name.");
+      return;
+    }
+
+    if (
+      formData.password.length < 8 ||
+      formData.password.length > 128
+    ) {
+      setError(
+        "Password must contain between 8 and 128 characters."
+      );
       return;
     }
 
@@ -53,35 +74,32 @@ export default function RegisterPage() {
 
     try {
       setIsSubmitting(true);
-      await register(formData);
-      router.replace("/dashboard");
-    } catch (err: unknown) {
-      const message =
-        typeof err === "object" &&
-        err !== null &&
-        "response" in err
-          ? (
-              err as {
-                response?: {
-                  data?: {
-                    detail?: string;
-                    message?: string;
-                  };
-                };
-              }
-            ).response?.data?.detail ??
-            (
-              err as {
-                response?: {
-                  data?: {
-                    message?: string;
-                  };
-                };
-              }
-            ).response?.data?.message
-          : undefined;
 
-      setError(message || "Registration failed. Please try again.");
+      const response = await register({
+        full_name: formData.full_name.trim(),
+        email: formData.email.trim(),
+        password: formData.password,
+      });
+
+      setFormData((previous) => ({ ...previous, password: "" }));
+      setConfirmPassword("");
+      setShowPassword(false);
+      setShowConfirmPassword(false);
+
+      if (response.otp_required) {
+        // Restart sign-in so the login page can initialize its OTP timer.
+        cancelLoginOtp();
+        router.replace("/");
+        return;
+      }
+
+      router.replace("/profile");
+    } catch {
+      setError(
+        "Unable to complete registration. " +
+          "Please check your details and try again. " +
+          "If your account was already created, try signing in."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -123,6 +141,7 @@ export default function RegisterPage() {
                 minLength={2}
                 maxLength={100}
                 value={formData.full_name}
+                disabled={isSubmitting}
                 onChange={handleChange}
                 placeholder="Enter your full name"
                 className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
@@ -142,6 +161,8 @@ export default function RegisterPage() {
                 name="email"
                 type="email"
                 autoComplete="email"
+                maxLength={255}
+                disabled={isSubmitting}
                 required
                 value={formData.email}
                 onChange={handleChange}
@@ -166,6 +187,8 @@ export default function RegisterPage() {
                   autoComplete="new-password"
                   required
                   minLength={8}
+                  maxLength={128}
+                  disabled={isSubmitting}
                   value={formData.password}
                   onChange={handleChange}
                   placeholder="At least 8 characters"
@@ -197,6 +220,9 @@ export default function RegisterPage() {
                   type={showConfirmPassword ? "text" : "password"}
                   autoComplete="new-password"
                   required
+                  minLength={8}
+                  maxLength={128}
+                  disabled={isSubmitting}
                   value={confirmPassword}
                   onChange={(event) => setConfirmPassword(event.target.value)}
                   placeholder="Re-enter your password"
@@ -222,6 +248,24 @@ export default function RegisterPage() {
               </div>
             </div>
 
+            <div className="flex items-start gap-3 rounded-lg border border-blue-100 bg-blue-50 p-4">
+              <MailCheck className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />
+
+              <div>
+                <p className="text-sm font-semibold text-blue-900">
+                  Email Verification
+                </p>
+
+                <p className="mt-1 text-xs leading-5 text-blue-700">
+                  Use an email address that you own and can access.
+                  After registration, open My Profile to request an email
+                  verification code using your current password. Verify
+                  your email to enable password recovery and optional
+                  email OTP sign-in.
+                </p>
+              </div>
+            </div>
+
             {error && (
               <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                 {error}
@@ -230,11 +274,20 @@ export default function RegisterPage() {
 
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isLoading}
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <UserPlus size={18} />
-              {isSubmitting ? "Creating account..." : "Create account"}
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  Creating account...
+                </>
+              ) : (
+                <>
+                  <UserPlus size={18} />
+                  Create account
+                </>
+              )}
             </button>
           </form>
 
@@ -252,7 +305,7 @@ export default function RegisterPage() {
         </div>
 
         <p className="mt-6 text-center text-xs text-slate-400">
-          TaskFlow — Team Task & Sprint Tracker
+          TaskFlow &mdash; Team Task & Sprint Tracker
         </p>
       </div>
     </main>
