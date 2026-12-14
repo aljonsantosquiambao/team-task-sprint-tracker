@@ -5,9 +5,8 @@ Revises: d9e53a7b2c84
 """
 
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
-
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 revision = "e1f64b8c3d95"
 down_revision = "d9e53a7b2c84"

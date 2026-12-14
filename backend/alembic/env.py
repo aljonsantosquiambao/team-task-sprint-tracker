@@ -1,9 +1,8 @@
 import sys
 from pathlib import Path
 
-from sqlalchemy import engine_from_config, pool
-
 from alembic import context
+from sqlalchemy import engine_from_config, pool
 
 # Add backend directory to Python import path
 BACKEND_DIR = Path(__file__).resolve().parents[1]
