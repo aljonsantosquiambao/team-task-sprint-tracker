@@ -14,6 +14,8 @@ from app.db.database import Base
 from app.models import (  # noqa: F401
     AccomplishmentReport,
     AccomplishmentReportItem,
+    AuthToken,
+    EmailOtp,
     Task,
     User,
 )

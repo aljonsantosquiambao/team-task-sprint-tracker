@@ -1,4 +1,3 @@
-
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, status
@@ -27,15 +26,24 @@ def get_current_user(
         )
 
     try:
-        payload = decode_access_token(credentials.credentials)
+        payload = decode_access_token(
+            credentials.credentials
+        )
+
         user_id = UUID(payload["sub"])
+
+        # Support existing JWTs issued before this update.
+        token_version = payload.get("token_version", 0)
+
+        if type(token_version) is not int or token_version < 0:
+            raise ValueError("Invalid token version")
 
     except (InvalidTokenError, ValueError, KeyError, TypeError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired access token",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from None
 
     user = db.get(User, user_id)
 
@@ -43,6 +51,14 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User account not found or inactive",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # Reject sessions invalidated by a password change.
+    if token_version != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired. Please log in again.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

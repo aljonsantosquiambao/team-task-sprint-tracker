@@ -5,13 +5,15 @@ import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Enum, String
+from sqlalchemy import Boolean, DateTime, Enum, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
 
 if TYPE_CHECKING:
     from app.models.accomplishment_report import AccomplishmentReport
+    from app.models.auth_token import AuthToken
+    from app.models.email_otp import EmailOtp
     from app.models.task import Task
 
 
@@ -75,6 +77,45 @@ class User(Base):
         nullable=False,
     )
 
+    # Email verification
+    is_email_verified: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
+
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    # Optional email OTP authentication during login
+    is_email_otp_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
+
+    # Email OTP authentication challenges
+    email_otps: Mapped[list[EmailOtp]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+    # Password security
+    password_changed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    # Authentication session version
+    token_version: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
+
     role: Mapped[UserRole] = mapped_column(
         Enum(UserRole, name="user_role"),
         default=UserRole.MEMBER,
@@ -105,4 +146,11 @@ class User(Base):
     accomplishment_reports: Mapped[list[AccomplishmentReport]] = relationship(
         back_populates="user",
         passive_deletes="all",
+    )
+
+    # Email verification and password reset tokens
+    auth_tokens: Mapped[list[AuthToken]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )

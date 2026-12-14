@@ -1,4 +1,3 @@
-
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -27,26 +26,30 @@ def verify_password(
     )
 
 
-def create_access_token(user_id: UUID) -> str:
+def create_access_token(
+    user_id: UUID,
+    token_version: int = 0,
+) -> str:
     """Generate a signed JWT access token."""
 
-    expires_at = datetime.now(UTC) + timedelta(
+    now = datetime.now(UTC)
+
+    expires_at = now + timedelta(
         minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
 
     payload = {
         "sub": str(user_id),
         "exp": expires_at,
-        "iat": datetime.now(UTC),
+        "iat": now,
+        "token_version": token_version,
     }
 
-    token = jwt.encode(
+    return jwt.encode(
         payload,
         settings.SECRET_KEY,
         algorithm=settings.ALGORITHM,
     )
-
-    return token
 
 
 def decode_access_token(token: str) -> dict:
@@ -56,4 +59,7 @@ def decode_access_token(token: str) -> dict:
         token,
         settings.SECRET_KEY,
         algorithms=[settings.ALGORITHM],
+        options={
+            "require": ["sub", "exp", "iat"],
+        },
     )
