@@ -22,6 +22,7 @@ class AccomplishmentItem(BaseModel):
     task_id: UUID
     title: str
     description: str | None = None
+    descriptions: list[str] = Field(default_factory=list)
     completed_at: datetime
 
 

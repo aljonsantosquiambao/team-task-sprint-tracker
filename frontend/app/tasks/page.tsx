@@ -17,6 +17,7 @@ import {
   RefreshCw,
   UserRound,
   Pencil,
+  X,
 } from "lucide-react";
 
 import { useAuth } from "@/context/AuthContext";
@@ -31,7 +32,57 @@ import {
 
 import { userService, type TeamMember } from "@/services/userService";
 
+import TaskDescriptionFields, {
+  validateTaskDescriptions,
+  normalizeTaskDescriptions,
+} from "@/components/tasks/TaskDescriptionFields";
+
 const PAGE_SIZE = 10;
+
+type TaskFormData = Omit<
+  TaskCreate,
+  "description" | "descriptions"
+> & {
+  descriptions: string[];
+};
+
+function createEmptyTaskForm(): TaskFormData {
+  return {
+    title: "",
+    descriptions: [],
+    status: "TODO",
+    priority: "MEDIUM",
+    due_date: null,
+    assignee_id: null,
+  };
+}
+
+function getTaskDescriptions(task: Task): string[] {
+  if (Array.isArray(task.descriptions)) {
+    return [...task.descriptions];
+  }
+
+  return task.description !== null &&
+    task.description !== undefined
+    ? [task.description]
+    : [];
+}
+
+function formatLocalDateTime(
+  value: string | null | undefined
+): string {
+  if (!value) return "";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "";
+
+  const localDate = new Date(
+    date.getTime() - date.getTimezoneOffset() * 60000
+  );
+
+  return localDate.toISOString().slice(0, 16);
+}
 
 export default function TasksPage() {
   const router = useRouter();
@@ -79,25 +130,16 @@ export default function TasksPage() {
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editError, setEditError] = useState("");
 
-  const [editFormData, setEditFormData] = useState<TaskCreate>({
-    title: "",
-    description: "",
-    status: "TODO",
-    priority: "MEDIUM",
-    due_date: null,
-    assignee_id: null,
-  });
+  const [editFormData, setEditFormData] =
+    useState<TaskFormData>(createEmptyTaskForm);
+
+  const [originalDescriptions, setOriginalDescriptions] =
+    useState<string[]>([]);
 
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
 
-  const [formData, setFormData] = useState<TaskCreate>({
-    title: "",
-    description: "",
-    status: "TODO",
-    priority: "MEDIUM",
-    due_date: null,
-    assignee_id: null,
-  });
+  const [formData, setFormData] =
+    useState<TaskFormData>(createEmptyTaskForm);
 
   useEffect(() => {
     if (isAuthenticated && user?.role === "ADMIN") {
@@ -169,41 +211,64 @@ export default function TasksPage() {
     router.replace("/");
   }
 
-  async function handleCreateTask(event: React.FormEvent<HTMLFormElement>) {
+
+  async function handleCreateTask(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
+
+    if (isSaving) return;
+
+    setCreateError("");
+
+    const validationError = validateTaskDescriptions(
+      formData.descriptions
+    );
+
+    if (validationError) {
+      setCreateError(validationError);
+      return;
+    }
 
     try {
       setIsSaving(true);
-      setCreateError("");
 
-      await taskService.createTask(formData);
+      const payload: TaskCreate = {
+        ...formData,
+        title: formData.title.trim(),
+        descriptions: normalizeTaskDescriptions(
+          formData.descriptions
+        ),
+      };
 
-      setFormData({
-        title: "",
-        description: "",
-        status: "TODO",
-        priority: "MEDIUM",
-        due_date: null,
-        assignee_id: null,
-      });
+      await taskService.createTask(payload);
+
+      setFormData(createEmptyTaskForm());
 
       setIsCreateOpen(false);
       setPage(1);
+
       await loadTasks();
     } catch {
-      setCreateError("Unable to create task. Please check your input.");
+      setCreateError(
+        "Unable to create task. Please check your input."
+      );
     } finally {
       setIsSaving(false);
     }
   }
 
   function openEditDialog(task: Task) {
+    const descriptions = getTaskDescriptions(task);
+
     setEditingTaskId(task.id);
     setEditError("");
 
+    setOriginalDescriptions([...descriptions]);
+
     setEditFormData({
       title: task.title,
-      description: task.description,
+      descriptions: [...descriptions],
       status: task.status,
       priority: task.priority,
       due_date: task.due_date,
@@ -213,24 +278,69 @@ export default function TasksPage() {
     setIsEditOpen(true);
   }
 
-  async function handleUpdateTask(event: React.FormEvent<HTMLFormElement>) {
+
+  async function handleUpdateTask(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
 
-    if (!editingTaskId) return;
+    if (!editingTaskId || isSaving) return;
+
+    setEditError("");
+
+    const descriptionsChanged =
+      editFormData.descriptions.length !==
+      originalDescriptions.length ||
+      editFormData.descriptions.some(
+        (description, index) =>
+          description !== originalDescriptions[index]
+      );
+
+    if (descriptionsChanged) {
+      const validationError = validateTaskDescriptions(
+        editFormData.descriptions
+      );
+
+      if (validationError) {
+        setEditError(validationError);
+        return;
+      }
+    }
 
     try {
       setIsSaving(true);
-      setEditError("");
 
-      await taskService.updateTask(editingTaskId, editFormData);
+      const payload: Partial<TaskCreate> = {
+        title: editFormData.title.trim(),
+        status: editFormData.status,
+        priority: editFormData.priority,
+        due_date: editFormData.due_date,
+      };
+
+      if (user?.role === "ADMIN") {
+        payload.assignee_id = editFormData.assignee_id;
+      }
+
+      if (descriptionsChanged) {
+        payload.descriptions = normalizeTaskDescriptions(
+          editFormData.descriptions
+        );
+      }
+
+      await taskService.updateTask(
+        editingTaskId,
+        payload
+      );
 
       setIsEditOpen(false);
       setEditingTaskId(null);
+      setOriginalDescriptions([]);
+      setEditFormData(createEmptyTaskForm());
 
       await loadTasks();
     } catch {
       setEditError(
-        "Unable to update task. Please check your permissions and input.",
+        "Unable to update task. Please check your permissions and input."
       );
     } finally {
       setIsSaving(false);
@@ -318,7 +428,7 @@ export default function TasksPage() {
               Team Members
             </button>
           )}
-             <button
+          <button
             type="button"
             onClick={() => router.push("/profile")}
             className="flex w-full items-center gap-3 rounded-lg px-4 py-3 text-slate-600 transition hover:bg-slate-50 hover:text-blue-700"
@@ -483,14 +593,54 @@ export default function TasksPage() {
                       key={task.id}
                       className="border-b border-slate-100 hover:bg-slate-50"
                     >
-                      <td className="px-4 py-4">
+
+                      <td className="px-4 py-4 align-top">
                         <p className="font-medium text-slate-900">
                           {task.title}
                         </p>
-                        <p className="mt-1 max-w-xs truncate text-xs text-slate-500">
-                          {task.description || "No description"}
-                        </p>
+
+                        {getTaskDescriptions(task).some(
+                          (description) => description.trim().length > 0
+                        ) ? (
+                          <div className="mt-2 max-w-md">
+                            <ul className="max-h-40 list-disc space-y-1 overflow-y-auto pl-4 pr-2 text-xs text-slate-500">
+                              {getTaskDescriptions(task)
+                                .filter(
+                                  (description) =>
+                                    description.trim().length > 0
+                                )
+                                .map((description, index) => (
+                                  <li
+                                    key={index}
+                                    className="whitespace-pre-wrap break-words leading-relaxed"
+                                  >
+                                    {description}
+                                  </li>
+                                ))}
+                            </ul>
+
+                            <p className="mt-2 text-xs font-medium text-slate-400">
+                              {
+                                getTaskDescriptions(task).filter(
+                                  (description) =>
+                                    description.trim().length > 0
+                                ).length
+                              }{" "}
+                              {getTaskDescriptions(task).filter(
+                                (description) =>
+                                  description.trim().length > 0
+                              ).length === 1
+                                ? "description"
+                                : "descriptions"}
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-xs text-slate-400">
+                            No description
+                          </p>
+                        )}
                       </td>
+
 
                       <td className="px-4 py-4">
                         <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
@@ -514,14 +664,14 @@ export default function TasksPage() {
                         {(user.role === "ADMIN" ||
                           task.created_by === user.id ||
                           task.assignee_id === user.id) && (
-                          <button
-                            onClick={() => openEditDialog(task)}
-                            title="Edit task"
-                            className="rounded-lg p-2 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
-                          >
-                            <Pencil size={17} />
-                          </button>
-                        )}
+                            <button
+                              onClick={() => openEditDialog(task)}
+                              title="Edit task"
+                              className="rounded-lg p-2 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+                            >
+                              <Pencil size={17} />
+                            </button>
+                          )}
                         {user.role === "ADMIN" ? (
                           <button
                             onClick={() => handleDelete(task.id)}
@@ -589,51 +739,26 @@ export default function TasksPage() {
 
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => setIsCreateOpen(false)}
-                  className="text-2xl text-slate-400 hover:text-slate-700"
+                  aria-label="Close create task dialog"
+                  className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
                 >
-                  ×
+                  <X size={22} />
                 </button>
               </div>
 
               <form onSubmit={handleCreateTask} className="space-y-4">
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-700">
-                    Task Title *
-                  </label>
-                  <input
-                    required
-                    minLength={3}
-                    maxLength={200}
-                    value={formData.title}
-                    onChange={(event) =>
-                      setFormData({
-                        ...formData,
-                        title: event.target.value,
-                      })
-                    }
-                    placeholder="Enter task title"
-                    className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-700">
-                    Description
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={formData.description ?? ""}
-                    onChange={(event) =>
-                      setFormData({
-                        ...formData,
-                        description: event.target.value,
-                      })
-                    }
-                    placeholder="Describe the task..."
-                    className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
-                  />
-                </div>
+                <TaskDescriptionFields
+                  descriptions={formData.descriptions}
+                  onChange={(descriptions) =>
+                    setFormData((current) => ({
+                      ...current,
+                      descriptions,
+                    }))
+                  }
+                  disabled={isSaving}
+                />
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
@@ -683,9 +808,7 @@ export default function TasksPage() {
                   </label>
                   <input
                     type="datetime-local"
-                    value={
-                      formData.due_date ? formData.due_date.slice(0, 16) : ""
-                    }
+                    value={formatLocalDateTime(formData.due_date)}
                     onChange={(event) =>
                       setFormData({
                         ...formData,
@@ -753,7 +876,7 @@ export default function TasksPage() {
 
         {isEditOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-            <div className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl">
+            <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
               <div className="mb-6 flex items-center justify-between">
                 <div>
                   <h2 className="text-xl font-bold text-slate-900">
@@ -766,10 +889,12 @@ export default function TasksPage() {
 
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => setIsEditOpen(false)}
-                  className="text-2xl text-slate-400 hover:text-slate-700"
+                  aria-label="Close edit task dialog"
+                  className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
                 >
-                  ×
+                  <X size={22} />
                 </button>
               </div>
 
@@ -793,22 +918,16 @@ export default function TasksPage() {
                   />
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-700">
-                    Description
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={editFormData.description ?? ""}
-                    onChange={(event) =>
-                      setEditFormData({
-                        ...editFormData,
-                        description: event.target.value,
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
-                  />
-                </div>
+                <TaskDescriptionFields
+                  descriptions={editFormData.descriptions}
+                  onChange={(descriptions) =>
+                    setEditFormData((current) => ({
+                      ...current,
+                      descriptions,
+                    }))
+                  }
+                  disabled={isSaving}
+                />
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
@@ -858,17 +977,7 @@ export default function TasksPage() {
                   </label>
                   <input
                     type="datetime-local"
-                    value={
-                      editFormData.due_date
-                        ? new Date(editFormData.due_date)
-                            .toLocaleString("sv-SE", {
-                              timeZone:
-                                Intl.DateTimeFormat().resolvedOptions()
-                                  .timeZone,
-                            })
-                            .slice(0, 16)
-                        : ""
-                    }
+                    value={formatLocalDateTime(editFormData.due_date)}
                     onChange={(event) =>
                       setEditFormData({
                         ...editFormData,

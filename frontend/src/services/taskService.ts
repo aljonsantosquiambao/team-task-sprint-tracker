@@ -1,4 +1,3 @@
-
 import api from "@/lib/api";
 
 export type TaskStatus = "TODO" | "IN_PROGRESS" | "COMPLETED";
@@ -9,6 +8,7 @@ export interface Task {
   id: string;
   title: string;
   description: string | null;
+  descriptions: string[];
   status: TaskStatus;
   priority: TaskPriority;
   due_date: string | null;
@@ -21,6 +21,7 @@ export interface Task {
 export interface TaskCreate {
   title: string;
   description?: string | null;
+  descriptions?: string[];
   status?: TaskStatus;
   priority?: TaskPriority;
   due_date?: string | null;

@@ -11,8 +11,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.database import Base
 
 if TYPE_CHECKING:
+    from app.models.task_description import TaskDescription
     from app.models.user import User
-
 
 class TaskStatus(str, enum.Enum):
     TODO = "TODO"
@@ -103,4 +103,12 @@ class Task(Base):
     assignee: Mapped[User | None] = relationship(
         back_populates="assigned_tasks",
         foreign_keys=[assignee_id],
+    )
+
+    descriptions: Mapped[list[TaskDescription]] = relationship(
+        back_populates="task",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="TaskDescription.sort_order",
+        lazy="selectin",
     )

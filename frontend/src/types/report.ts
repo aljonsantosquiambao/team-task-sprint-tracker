@@ -9,6 +9,7 @@ export interface AccomplishmentItem {
   task_id: string;
   title: string;
   description: string | null;
+  descriptions: string[];
   completed_at: string;
 }
 

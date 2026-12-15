@@ -33,6 +33,9 @@ import type {
   AccomplishmentReportExportRequest,
 } from "@/types/report";
 
+const MAX_ACCOMPLISHMENTS = 500;
+const MAX_ACCOMPLISHMENT_LENGTH = 10000;
+
 const inputClass =
   "mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100";
 
@@ -64,15 +67,15 @@ export default function AccomplishmentReportPage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
-useEffect(() => {
-  const timer = window.setTimeout(() => {
-    const today = getPhilippineDate();
-    setStartDate(`${today.slice(0, 7)}-01`);
-    setEndDate(today);
-  }, 0);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const today = getPhilippineDate();
+      setStartDate(`${today.slice(0, 7)}-01`);
+      setEndDate(today);
+    }, 0);
 
-  return () => window.clearTimeout(timer);
-}, []);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const [selectedUserId, setSelectedUserId] =
     useState("");
@@ -119,6 +122,7 @@ useEffect(() => {
   const [savedReportStatus, setSavedReportStatus] = useState<"DRAFT" | "FINALIZED" | null>(null);
   const finalized = savedReportStatus === "FINALIZED";
   const busy = isGenerating || isExporting || isSaving;
+  const accomplishmentCount = accomplishments.filter((item) => item.text.trim()).length;
 
   // Authentication protection.
   useEffect(() => {
@@ -220,18 +224,31 @@ useEffect(() => {
       setApprovedDate("");
       setSubmittedDate("");
 
-      setAccomplishments(
-        data.accomplishments.map((item) => ({
-          id: item.task_id,
-          text:
-            item.description?.trim() ||
-            item.title,
-        }))
-      );
+      const generatedAccomplishments =
+        data.accomplishments.flatMap((item) => {
+          const descriptions = Array.isArray(item.descriptions)
+            ? item.descriptions
+                .map((description) => description.trim())
+                .filter(Boolean)
+            : [];
+
+          const entries =
+            descriptions.length > 0
+              ? descriptions
+              : [item.description?.trim() || item.title];
+
+          return entries.map((description, index) => ({
+            id: `${item.task_id}-${index}`,
+            text: description,
+          }));
+        });
+
+      setAccomplishments(generatedAccomplishments);
 
       setSuccess(
-        `Report generated successfully. ${data.total_accomplishments} completed task(s) retrieved.`
+        `Report generated successfully. ${data.total_accomplishments} completed task(s) retrieved, producing ${generatedAccomplishments.length} accomplishment(s).`
       );
+
     } catch {
       setError(
         "Unable to generate the report. Please check your session and try again."
@@ -243,13 +260,13 @@ useEffect(() => {
 
   // Add a manual accomplishment.
   function handleAddAccomplishment() {
-    setAccomplishments((previous) => [
-      ...previous,
-      {
-        id: crypto.randomUUID(),
-        text: "",
-      },
-    ]);
+    if (busy || finalized || accomplishments.length >= MAX_ACCOMPLISHMENTS) return;
+    const id = crypto.randomUUID();
+    setAccomplishments((previous) =>
+      previous.length >= MAX_ACCOMPLISHMENTS
+        ? previous
+        : [...previous, { id, text: "" }]
+    );
   }
 
   function handleUpdateAccomplishment(
@@ -298,10 +315,15 @@ useEffect(() => {
       return null;
     }
 
-    if (validAccomplishments.length > 500) {
+    if (validAccomplishments.length > MAX_ACCOMPLISHMENTS) {
       setError(
         "A report cannot contain more than 500 accomplishments."
       );
+      return null;
+    }
+
+    if (validAccomplishments.some((item) => Array.from(item).length > MAX_ACCOMPLISHMENT_LENGTH)) {
+      setError("Each accomplishment must contain at most 10,000 characters.");
       return null;
     }
 
@@ -324,7 +346,7 @@ useEffect(() => {
   function buildHistoryPayload(): ReportHistoryUpdate | null {
     if (!report) return null;
     const items = accomplishments.map(item => item.text.trim()).filter(Boolean);
-    if (items.length > 500 || items.some(item => item.length > 10000)) {
+    if (items.length > MAX_ACCOMPLISHMENTS || items.some(item => Array.from(item).length > MAX_ACCOMPLISHMENT_LENGTH)) {
       setError("Use at most 500 accomplishments, each up to 10,000 characters.");
       return null;
     }
@@ -689,15 +711,16 @@ useEffect(() => {
                   </h2>
 
                   <p className="mt-1 text-sm text-slate-500">
-                    {report.total_accomplishments} completed
-                    task(s) retrieved
+                    {report.total_accomplishments} completed task(s) retrieved
+                    {" · "}
+                    {accomplishmentCount} accomplishment(s) / {MAX_ACCOMPLISHMENTS}
                   </p>
                 </div>
 
                 <button
                   type="button"
                   onClick={handleAddAccomplishment}
-                  disabled={busy || finalized}
+                  disabled={busy || finalized || accomplishments.length >= MAX_ACCOMPLISHMENTS}
                   className="flex items-center gap-2 rounded-lg border border-blue-200 px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-50"
                 >
                   <Plus size={17} />
@@ -705,11 +728,16 @@ useEffect(() => {
                 </button>
               </div>
 
+              {accomplishmentCount > MAX_ACCOMPLISHMENTS && (
+                <p role="alert" className="mt-4 text-sm text-red-700">
+                  The report exceeds 500 accomplishments. Remove unnecessary entries or select a shorter reporting period.
+                </p>
+              )}
+
               {accomplishments.length === 0 && (
                 <div className="mt-6 rounded-lg bg-slate-50 p-5 text-sm text-slate-500">
-                  No completed tasks found for this
-                  reporting period. You may add a manual
-                  accomplishment.
+                  No accomplishment entries available.
+                  You may add a manual accomplishment.
                 </div>
               )}
 
@@ -982,4 +1010,3 @@ useEffect(() => {
     </div>
   );
 }
-
