@@ -49,19 +49,26 @@ def setup_test_database():
     test_engine.dispose()
 
 
+
 @pytest.fixture
 def db_session():
     connection = test_engine.connect()
     transaction = connection.begin()
 
-    session = TestingSessionLocal(bind=connection)
+    session = TestingSessionLocal(
+        bind=connection,
+        join_transaction_mode="create_savepoint",
+    )
 
-    yield session
+    try:
+        yield session
+    finally:
+        session.close()
 
-    session.close()
-    transaction.rollback()
-    connection.close()
+        if transaction.is_active:
+            transaction.rollback()
 
+        connection.close()
 
 @pytest.fixture
 def client(db_session):

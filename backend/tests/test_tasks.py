@@ -81,32 +81,98 @@ def test_list_tasks_only_shows_member_tasks(client):
     assert data["data"][0]["title"] == "My private task"
 
 
-def test_member_cannot_delete_task(client):
+
+def test_member_can_delete_own_task(client):
     token = register_and_login(
         client,
-        "taskmember@example.com",
-        "Task Member",
+        "taskowner@example.com",
+        "Task Owner",
     )
+
+    headers = {"Authorization": f"Bearer {token}"}
 
     create_response = client.post(
         "/api/v1/tasks/",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=headers,
         json={
-            "title": "Task for deletion test",
-            "status": "TODO",
+            "title": "Task for owner deletion test",
+            "descriptions": [
+                "First accomplishment",
+                "Second accomplishment",
+            ],
+            "status": "COMPLETED",
             "priority": "LOW",
         },
     )
+
+    assert create_response.status_code == 201
 
     task_id = create_response.json()["data"]["id"]
 
     delete_response = client.delete(
         f"/api/v1/tasks/{task_id}",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=headers,
+    )
+
+    assert delete_response.status_code == 200
+
+    get_response = client.get(
+        f"/api/v1/tasks/{task_id}",
+        headers=headers,
+    )
+
+    assert get_response.status_code == 404
+
+
+def test_member_cannot_delete_another_users_task(client):
+    owner_token = register_and_login(
+        client,
+        "originalowner@example.com",
+        "Original Owner",
+    )
+
+    other_token = register_and_login(
+        client,
+        "othermember@example.com",
+        "Other Member",
+    )
+
+    owner_headers = {
+        "Authorization": f"Bearer {owner_token}"
+    }
+
+    other_headers = {
+        "Authorization": f"Bearer {other_token}"
+    }
+
+    create_response = client.post(
+        "/api/v1/tasks/",
+        headers=owner_headers,
+        json={
+            "title": "Protected task",
+            "descriptions": ["Protected accomplishment"],
+            "status": "TODO",
+            "priority": "MEDIUM",
+        },
+    )
+
+    assert create_response.status_code == 201
+
+    task_id = create_response.json()["data"]["id"]
+
+    delete_response = client.delete(
+        f"/api/v1/tasks/{task_id}",
+        headers=other_headers,
     )
 
     assert delete_response.status_code == 403
 
+    get_response = client.get(
+        f"/api/v1/tasks/{task_id}",
+        headers=owner_headers,
+    )
+
+    assert get_response.status_code == 200
 
 def test_task_filter_by_priority(client):
     token = register_and_login(

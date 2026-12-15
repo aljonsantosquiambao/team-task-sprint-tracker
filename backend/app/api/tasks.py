@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_admin
+from app.api.deps import get_current_user
 from app.db.database import get_db
 from app.models.task import TaskPriority, TaskStatus
 from app.models.user import User
@@ -119,13 +119,18 @@ def update_existing_task(
     }
 
 
+
 @router.delete("/{task_id}")
 def delete_existing_task(
     task_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
 ):
-    delete_task(db, task_id)
+    delete_task(
+        db=db,
+        task_id=task_id,
+        current_user=current_user,
+    )
 
     return {
         "success": True,
