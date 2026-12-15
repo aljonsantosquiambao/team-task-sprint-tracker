@@ -660,32 +660,48 @@ export default function TasksPage() {
                           : "No due date"}
                       </td>
 
+
+
                       <td className="px-4 py-4">
-                        {(user.role === "ADMIN" ||
-                          task.created_by === user.id ||
-                          task.assignee_id === user.id) && (
-                            <button
-                              onClick={() => openEditDialog(task)}
-                              title="Edit task"
-                              className="rounded-lg p-2 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
-                            >
-                              <Pencil size={17} />
-                            </button>
-                          )}
-                        {user.role === "ADMIN" ? (
-                          <button
-                            onClick={() => handleDelete(task.id)}
-                            title="Delete task"
-                            className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                          >
-                            <Trash2 size={17} />
-                          </button>
-                        ) : (
-                          <span className="text-xs text-slate-400">
-                            View only
-                          </span>
-                        )}
+                        <div className="flex items-center gap-2">
+                          {(user.role === "ADMIN" ||
+                            task.created_by === user.id ||
+                            task.assignee_id === user.id) && (
+                              <button
+                                type="button"
+                                onClick={() => openEditDialog(task)}
+                                title="Edit task"
+                                aria-label="Edit task"
+                                className="rounded-lg p-2 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+                              >
+                                <Pencil size={17} />
+                              </button>
+                            )}
+
+                          {(user.role === "ADMIN" ||
+                            task.created_by === user.id) && (
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(task.id)}
+                                title="Delete task"
+                                aria-label="Delete task"
+                                className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                              >
+                                <Trash2 size={17} />
+                              </button>
+                            )}
+
+                          {user.role !== "ADMIN" &&
+                            task.created_by !== user.id &&
+                            task.assignee_id !== user.id && (
+                              <span className="text-xs text-slate-400">
+                                View only
+                              </span>
+                            )}
+                        </div>
                       </td>
+
+
                     </tr>
                   ))
                 )}

@@ -318,18 +318,33 @@ def update_task(
     return task
 
 
+
 def delete_task(
     db: Session,
     task_id: UUID,
+    current_user: User,
 ) -> None:
-    """Delete a task and its associated descriptions."""
+    """Allow administrators and task creators to delete tasks."""
 
     try:
         task = get_task(
             db,
             task_id,
+            current_user,
             for_update=True,
         )
+
+        is_admin = current_user.role == UserRole.ADMIN
+        is_creator = task.created_by == current_user.id
+
+        if not is_admin and not is_creator:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Only administrators and task creators "
+                    "can delete this task"
+                ),
+            )
 
         db.delete(task)
         db.commit()
