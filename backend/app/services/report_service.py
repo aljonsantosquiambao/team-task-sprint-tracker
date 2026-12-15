@@ -51,7 +51,7 @@ def get_accomplishment_report(
     request: AccomplishmentReportRequest,
     current_user: User,
 ) -> AccomplishmentReportResponse:
-    """Retrieve completed tasks within the reporting period."""
+    """Retrieve completed tasks and their descriptions."""
 
     report_user = get_report_user(
         db=db,
@@ -96,11 +96,17 @@ def get_accomplishment_report(
 
     tasks = db.scalars(query).all()
 
+    # Include individual task descriptions while preserving
+    # the legacy description field for backward compatibility.
     accomplishments = [
         AccomplishmentItem(
             task_id=task.id,
             title=task.title,
             description=task.description,
+            descriptions=[
+                item.description
+                for item in task.descriptions
+            ],
             completed_at=task.completed_at,
         )
         for task in tasks

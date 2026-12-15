@@ -1,3 +1,4 @@
+
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -6,6 +7,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.task import Task, TaskPriority, TaskStatus
+from app.models.task_description import TaskDescription
 from app.models.user import User, UserRole
 
 
@@ -26,12 +28,70 @@ def validate_assignee(db: Session, assignee_id: UUID | None):
     return assignee
 
 
+def extract_descriptions(
+    task_data: dict,
+) -> list[str] | None:
+    """Extract new or legacy description values."""
+
+    if "descriptions" in task_data:
+        descriptions = task_data.pop("descriptions")
+
+        if descriptions is not None:
+            task_data.pop("description", None)
+            return list(descriptions)
+
+    if "description" in task_data:
+        description = task_data.pop("description")
+
+        if description is None:
+            return []
+
+        return [description]
+
+    # No description changes requested.
+    return None
+
+
+def synchronize_descriptions(
+    db: Session,
+    task: Task,
+    descriptions: list[str],
+    *,
+    existing_task: bool = False,
+) -> None:
+    """Synchronize ordered descriptions and the legacy field."""
+
+    if existing_task:
+        # Delete existing entries before reusing sort positions.
+        task.descriptions.clear()
+        db.flush()
+
+    task.descriptions.extend(
+        TaskDescription(
+            description=description,
+            sort_order=index,
+        )
+        for index, description in enumerate(descriptions)
+    )
+
+    # Maintain compatibility with existing API clients.
+    task.description = (
+        "\n".join(descriptions)
+        if descriptions
+        else None
+    )
+
+    task.updated_at = datetime.now(UTC)
+
+
 def create_task(
     db: Session,
     task_data: dict,
     current_user: User,
 ) -> Task:
-    """Create a task."""
+    """Create a task with optional multiple descriptions."""
+
+    task_data = dict(task_data)
 
     assignee_id = task_data.get("assignee_id")
 
@@ -43,6 +103,8 @@ def create_task(
 
     validate_assignee(db, assignee_id)
 
+    descriptions = extract_descriptions(task_data)
+
     new_task = Task(
         **task_data,
         created_by=current_user.id,
@@ -52,8 +114,21 @@ def create_task(
     if new_task.status == TaskStatus.COMPLETED:
         new_task.completed_at = datetime.now(UTC)
 
-    db.add(new_task)
-    db.commit()
+    try:
+        if descriptions is not None:
+            synchronize_descriptions(
+                db,
+                new_task,
+                descriptions,
+            )
+
+        db.add(new_task)
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
     db.refresh(new_task)
 
     return new_task
@@ -63,10 +138,20 @@ def get_task(
     db: Session,
     task_id: UUID,
     current_user: User | None = None,
+    *,
+    for_update: bool = False,
 ) -> Task:
     """Retrieve a task with visibility checks."""
 
-    task = db.get(Task, task_id)
+    if for_update:
+        task = db.scalar(
+            select(Task)
+            .where(Task.id == task_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    else:
+        task = db.get(Task, task_id)
 
     if task is None:
         raise HTTPException(
@@ -143,57 +228,91 @@ def update_task(
     update_data: dict,
     current_user: User,
 ) -> Task:
-    """Update a task with role-based permission checks."""
+    """Update a task and synchronize its descriptions."""
 
-    task = get_task(db, task_id, current_user)
+    update_data = dict(update_data)
 
-    is_admin = current_user.role == UserRole.ADMIN
+    try:
+        # Serialize concurrent updates to the same task.
+        task = get_task(
+            db,
+            task_id,
+            current_user,
+            for_update=True,
+        )
 
-    if not is_admin and "assignee_id" in update_data:
-        if update_data["assignee_id"] != task.assignee_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only administrators can change task assignments",
+        is_admin = current_user.role == UserRole.ADMIN
+
+        if not is_admin and "assignee_id" in update_data:
+            if update_data["assignee_id"] != task.assignee_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Only administrators can change task assignments",
+                )
+
+            update_data.pop("assignee_id")
+
+        protected_non_nullable_fields = {
+            "title",
+            "status",
+            "priority",
+        }
+
+        for field in protected_non_nullable_fields:
+            if field in update_data and update_data[field] is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"{field} cannot be null",
+                )
+
+        if is_admin and "assignee_id" in update_data:
+            validate_assignee(
+                db,
+                update_data["assignee_id"],
             )
-        update_data.pop("assignee_id")
 
-    protected_non_nullable_fields = {
-        "title",
-        "status",
-        "priority",
-    }
+        descriptions = extract_descriptions(update_data)
 
-    for field in protected_non_nullable_fields:
-        if field in update_data and update_data[field] is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"{field} cannot be null",
-            )
+        # Capture the previous status before updating.
+        previous_status = task.status
 
-    if is_admin and "assignee_id" in update_data:
-        validate_assignee(db, update_data["assignee_id"])
+        for field, value in update_data.items():
+            setattr(task, field, value)
 
-    # Capture the previous status before updating.
-    previous_status = task.status
+        if descriptions is not None:
+            current_descriptions = [
+                item.description
+                for item in task.descriptions
+            ]
 
-    for field, value in update_data.items():
-        setattr(task, field, value)
+            if current_descriptions != descriptions:
+                synchronize_descriptions(
+                    db,
+                    task,
+                    descriptions,
+                    existing_task=True,
+                )
 
-    # Record the actual completion timestamp.
-    if (
-        previous_status != TaskStatus.COMPLETED
-        and task.status == TaskStatus.COMPLETED
-    ):
-        task.completed_at = datetime.now(UTC)
+        # Record the actual completion timestamp.
+        if (
+            previous_status != TaskStatus.COMPLETED
+            and task.status == TaskStatus.COMPLETED
+        ):
+            task.completed_at = datetime.now(UTC)
 
-    # Clear the completion timestamp when a task is reopened.
-    elif (
-        previous_status == TaskStatus.COMPLETED
-        and task.status != TaskStatus.COMPLETED
-    ):
-        task.completed_at = None
+        # Clear completion timestamp when a task is reopened.
+        elif (
+            previous_status == TaskStatus.COMPLETED
+            and task.status != TaskStatus.COMPLETED
+        ):
+            task.completed_at = None
 
-    db.commit()
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
     db.refresh(task)
 
     return task
@@ -203,9 +322,18 @@ def delete_task(
     db: Session,
     task_id: UUID,
 ) -> None:
-    """Delete a task."""
+    """Delete a task and its associated descriptions."""
 
-    task = get_task(db, task_id)
+    try:
+        task = get_task(
+            db,
+            task_id,
+            for_update=True,
+        )
 
-    db.delete(task)
-    db.commit()
+        db.delete(task)
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
