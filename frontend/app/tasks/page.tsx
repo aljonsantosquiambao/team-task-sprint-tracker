@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   History,
@@ -16,6 +16,7 @@ import {
   LogOut,
   RefreshCw,
   UserRound,
+  UserPlus,
   Pencil,
   X,
 } from "lucide-react";
@@ -37,7 +38,11 @@ import TaskDescriptionFields, {
   normalizeTaskDescriptions,
 } from "@/components/tasks/TaskDescriptionFields";
 
+import TaskKanbanBoard from "@/components/tasks/kanban/TaskKanbanBoard";
+import TaskViewToggle, { type TaskViewMode } from "@/components/tasks/TaskViewToggle";
+
 const PAGE_SIZE = 10;
+const BOARD_PAGE_SIZE = 100;
 
 type TaskFormData = Omit<
   TaskCreate,
@@ -88,6 +93,11 @@ export default function TasksPage() {
   const router = useRouter();
   const { user, isLoading, isAuthenticated, logout } = useAuth();
 
+  const [viewMode, setViewMode] = useState<TaskViewMode>("list");
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [isMoving, setIsMoving] = useState(false);
+  const movingRef = useRef(false);
+  const [moveError, setMoveError] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [page, setPage] = useState(1);
@@ -99,28 +109,28 @@ export default function TasksPage() {
   const [isLoadingTasks, setIsLoadingTasks] = useState(true);
   const [error, setError] = useState("");
 
-  const loadTasks = useCallback(async () => {
-    try {
-      setIsLoadingTasks(true);
-      setError("");
+  function loadTasks() {
+    setRefreshVersion((current) => current + 1);
+  }
 
-      const result = await taskService.getTasks({
-        page,
-        limit: PAGE_SIZE,
-        search: search.trim() || undefined,
-        status: (statusFilter || undefined) as TaskStatus | undefined,
-        priority: (priorityFilter || undefined) as TaskPriority | undefined,
-        assignee_id: (assigneeFilter || undefined) as string | undefined,
-      });
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        if (localStorage.getItem("taskflow-task-view") === "kanban") {
+          setViewMode("kanban");
+        }
+      } catch { /* Storage may be unavailable. */ }
+    });
+    return () => { cancelled = true; };
+  }, []);
 
-      setTasks(result.tasks);
-      setMeta(result.meta);
-    } catch {
-      setError("Unable to retrieve tasks. Please try again.");
-    } finally {
-      setIsLoadingTasks(false);
-    }
-  }, [page, search, statusFilter, priorityFilter, assigneeFilter]);
+  function changeView(view: TaskViewMode) {
+    setViewMode(view);
+    setPage(1);
+    try { localStorage.setItem("taskflow-task-view", view); } catch { /* Optional preference. */ }
+  }
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -132,6 +142,8 @@ export default function TasksPage() {
 
   const [editFormData, setEditFormData] =
     useState<TaskFormData>(createEmptyTaskForm);
+
+  const [originalAssignment, setOriginalAssignment] = useState<{ creator: string; assignee: string | null } | null>(null);
 
   const [originalDescriptions, setOriginalDescriptions] =
     useState<string[]>([]);
@@ -170,7 +182,7 @@ export default function TasksPage() {
 
         const result = await taskService.getTasks({
           page,
-          limit: PAGE_SIZE,
+          limit: viewMode === "kanban" ? BOARD_PAGE_SIZE : PAGE_SIZE,
           search: search.trim() || undefined,
           status: (statusFilter || undefined) as TaskStatus | undefined,
           priority: (priorityFilter || undefined) as TaskPriority | undefined,
@@ -178,6 +190,10 @@ export default function TasksPage() {
         });
 
         if (!cancelled) {
+          if (page > Math.max(1, result.meta.total_pages)) {
+            setPage(Math.max(1, result.meta.total_pages));
+            return;
+          }
           setTasks(result.tasks);
           setMeta(result.meta);
         }
@@ -204,6 +220,8 @@ export default function TasksPage() {
     statusFilter,
     priorityFilter,
     assigneeFilter,
+    viewMode,
+    refreshVersion,
   ]);
 
   function handleLogout() {
@@ -248,7 +266,7 @@ export default function TasksPage() {
       setIsCreateOpen(false);
       setPage(1);
 
-      await loadTasks();
+      loadTasks();
     } catch {
       setCreateError(
         "Unable to create task. Please check your input."
@@ -262,6 +280,7 @@ export default function TasksPage() {
     const descriptions = getTaskDescriptions(task);
 
     setEditingTaskId(task.id);
+    setOriginalAssignment({ creator: task.created_by, assignee: task.assignee_id });
     setEditError("");
 
     setOriginalDescriptions([...descriptions]);
@@ -317,7 +336,7 @@ export default function TasksPage() {
         due_date: editFormData.due_date,
       };
 
-      if (user?.role === "ADMIN") {
+      if (canChangeEditAssignment && editFormData.assignee_id !== originalAssignment?.assignee) {
         payload.assignee_id = editFormData.assignee_id;
       }
 
@@ -337,7 +356,7 @@ export default function TasksPage() {
       setOriginalDescriptions([]);
       setEditFormData(createEmptyTaskForm());
 
-      await loadTasks();
+      loadTasks();
     } catch {
       setEditError(
         "Unable to update task. Please check your permissions and input."
@@ -356,9 +375,89 @@ export default function TasksPage() {
 
     try {
       await taskService.deleteTask(id);
-      await loadTasks();
+      loadTasks();
     } catch {
       setError("Unable to delete task. Please try again.");
+    }
+  }
+
+  function canEditTask(task: Task) {
+    return !!user && (user.role === "ADMIN" || task.created_by === user.id || task.assignee_id === user.id);
+  }
+
+  function canDeleteTask() {
+    return user?.role === "ADMIN";
+  }
+
+  function openCreateDialog(status: TaskStatus = "TODO") {
+    setFormData({ ...createEmptyTaskForm(), status, assignee_id: user?.id ?? null });
+    setCreateError("");
+    setIsCreateOpen(true);
+  }
+
+  // function canAssignToMe(task: Task) {
+  //   return !!user && task.assignee_id === null &&
+  //     (user.role === "ADMIN" || task.created_by === user.id);
+  // }
+
+  function canAssignToMe(task: Task) {
+    const allowed =
+      !!user &&
+      task.assignee_id === null &&
+      (user.role === "ADMIN" || task.created_by === user.id);
+
+    console.log("[AssignToMe Debug]", {
+      taskId: task.id,
+      title: task.title,
+      currentUserId: user?.id,
+      currentUserRole: user?.role,
+      createdBy: task.created_by,
+      assigneeId: task.assignee_id,
+      isUnassigned: task.assignee_id === null,
+      isCreator: task.created_by === user?.id,
+      allowed,
+    });
+
+    return allowed;
+  }
+
+  async function handleAssignToMe(taskId: string) {
+    const task = tasks.find((item) => item.id === taskId);
+    if (!user || !task || !canAssignToMe(task) || movingRef.current || isLoadingTasks || isSaving || isCreateOpen || isEditOpen) return;
+
+    movingRef.current = true;
+    setIsMoving(true);
+    setMoveError("");
+    try {
+      const updated = await taskService.updateTask(taskId, { assignee_id: user.id });
+      setTasks((current) => current.flatMap((item) =>
+        item.id !== taskId ? [item] :
+          assigneeFilter && updated.assignee_id !== assigneeFilter ? [] : [updated]
+      ));
+    } catch {
+      setMoveError("Unable to confirm assignment. Refreshing tasks from the server.");
+    } finally {
+      loadTasks();
+      movingRef.current = false;
+      setIsMoving(false);
+    }
+  }
+
+  async function handleStatusChange(taskId: string, status: TaskStatus) {
+    const task = tasks.find((item) => item.id === taskId);
+    if (!task || !canEditTask(task) || task.status === status || movingRef.current || isLoadingTasks) return;
+    movingRef.current = true;
+    setIsMoving(true);
+    setMoveError("");
+    try {
+      const updated = await taskService.updateTask(taskId, { status });
+      setTasks((current) => current.flatMap((item) => item.id !== taskId ? [item] : statusFilter && updated.status !== statusFilter ? [] : [updated]));
+    } catch {
+      setMoveError("Unable to confirm the status update. Refreshing tasks from the server.");
+    } finally {
+      loadTasks();
+      movingRef.current = false;
+      setIsMoving(false);
     }
   }
 
@@ -368,6 +467,19 @@ export default function TasksPage() {
         <p className="text-sm text-slate-500">Loading tasks...</p>
       </div>
     );
+  }
+
+  const canChangeEditAssignment = !!user && !!originalAssignment && (
+    user.role === "ADMIN" || (
+      originalAssignment.creator === user.id &&
+      (originalAssignment.assignee === null || originalAssignment.assignee === user.id)
+    )
+  );
+
+  function getAssigneeName(task: Task): string | undefined {
+    if (!task.assignee_id) return undefined;
+    if (task.assignee_id === user?.id) return user.full_name;
+    return teamMembers.find((member) => member.id === task.assignee_id)?.full_name;
   }
 
   const totalPages = meta?.total_pages ?? 0;
@@ -460,7 +572,8 @@ export default function TasksPage() {
 
           <div className="flex gap-3">
             <button
-              onClick={() => setIsCreateOpen(true)}
+              disabled={isMoving}
+              onClick={() => openCreateDialog()}
               className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
             >
               <Plus size={18} />
@@ -485,23 +598,25 @@ export default function TasksPage() {
               />
               <input
                 type="text"
+                disabled={isMoving}
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
                   setPage(1);
                 }}
                 placeholder="Search tasks..."
-                className="w-full rounded-lg border border-slate-200 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 placeholder:text-slate-400 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               />
             </div>
 
             <select
-              value={statusFilter}
+              disabled={isMoving}
+                value={statusFilter}
               onChange={(event) => {
                 setStatusFilter(event.target.value);
                 setPage(1);
               }}
-              className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+              className="rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
             >
               <option value="">All Statuses</option>
               <option value="TODO">To Do</option>
@@ -510,12 +625,13 @@ export default function TasksPage() {
             </select>
 
             <select
-              value={priorityFilter}
+              disabled={isMoving}
+                value={priorityFilter}
               onChange={(event) => {
                 setPriorityFilter(event.target.value);
                 setPage(1);
               }}
-              className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+              className="rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
             >
               <option value="">All Priorities</option>
               <option value="LOW">Low</option>
@@ -525,12 +641,13 @@ export default function TasksPage() {
 
             {user.role === "ADMIN" && (
               <select
+                disabled={isMoving}
                 value={assigneeFilter}
                 onChange={(event) => {
                   setAssigneeFilter(event.target.value);
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+                className="rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
               >
                 <option value="">All Assignees</option>
                 {teamMembers.map((member) => (
@@ -542,8 +659,9 @@ export default function TasksPage() {
             )}
 
             <button
+              disabled={isMoving}
               onClick={loadTasks}
-              className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <RefreshCw size={16} />
               Refresh
@@ -556,6 +674,18 @@ export default function TasksPage() {
             </div>
           )}
 
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <TaskViewToggle value={viewMode} onChange={changeView} disabled={isMoving || isSaving} />
+            {viewMode === "kanban" && <p className="text-xs text-slate-600">Board statistics and columns show the current page only.</p>}
+          </div>
+          {moveError && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{moveError}</p>}
+          {viewMode === "kanban" ? (
+            <div className="mt-6">
+              {isLoadingTasks ? <p className="py-12 text-center text-sm text-slate-500">Loading board...</p> : (
+                <TaskKanbanBoard tasks={tasks} disabled={isMoving || isSaving} canEditTask={canEditTask} canDeleteTask={canDeleteTask} canAssignToMe={canAssignToMe} onAssignToMe={handleAssignToMe} getAssigneeName={getAssigneeName} onEdit={openEditDialog} onDelete={handleDelete} onAddTask={openCreateDialog} onStatusChange={handleStatusChange} />
+              )}
+            </div>
+          ) : (
           <div className="mt-6 overflow-x-auto">
             <table className="w-full min-w-[750px] text-left text-sm">
               <thead>
@@ -598,6 +728,7 @@ export default function TasksPage() {
                         <p className="font-medium text-slate-900">
                           {task.title}
                         </p>
+                        <p className="mt-1 text-xs text-slate-600">Assignee: {getAssigneeName(task) ?? (task.assignee_id ? "Assigned" : "Unassigned")}</p>
 
                         {getTaskDescriptions(task).some(
                           (description) => description.trim().length > 0
@@ -661,10 +792,23 @@ export default function TasksPage() {
                       </td>
 
                       <td className="px-4 py-4">
+                        {canAssignToMe(task) && (
+                          <button
+                            type="button"
+                            disabled={isMoving || isSaving || isLoadingTasks}
+                            onClick={() => handleAssignToMe(task.id)}
+                            aria-label={`Assign ${task.title} to me`}
+                            className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                          >
+                            <UserPlus size={15} />
+                            Assign to Me
+                          </button>
+                        )}
                         {(user.role === "ADMIN" ||
                           task.created_by === user.id ||
                           task.assignee_id === user.id) && (
                             <button
+                              disabled={isMoving || isSaving}
                               onClick={() => openEditDialog(task)}
                               title="Edit task"
                               className="rounded-lg p-2 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
@@ -672,15 +816,17 @@ export default function TasksPage() {
                               <Pencil size={17} />
                             </button>
                           )}
-                        {user.role === "ADMIN" ? (
+                        {user.role === "ADMIN" && (
                           <button
-                            onClick={() => handleDelete(task.id)}
+                            disabled={isMoving || isSaving}
+                              onClick={() => handleDelete(task.id)}
                             title="Delete task"
                             className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"
                           >
                             <Trash2 size={17} />
                           </button>
-                        ) : (
+                        )}
+                        {!canEditTask(task) && (
                           <span className="text-xs text-slate-400">
                             View only
                           </span>
@@ -692,15 +838,16 @@ export default function TasksPage() {
               </tbody>
             </table>
           </div>
+          )}
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-5">
             <p className="text-sm text-slate-500">
-              Total tasks: {meta?.total ?? 0}
+              Showing {tasks.length} of {meta?.total ?? 0} matching tasks
             </p>
 
             <div className="flex items-center gap-3">
               <button
-                disabled={page <= 1 || isLoadingTasks}
+                disabled={page <= 1 || isLoadingTasks || isMoving}
                 onClick={() => setPage((current) => current - 1)}
                 className="rounded-lg border border-slate-200 p-2 text-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -708,12 +855,12 @@ export default function TasksPage() {
               </button>
 
               <span className="text-sm text-slate-600">
-                Page {page} of {totalPages}
+                Page {page} of {Math.max(1, totalPages)}
               </span>
 
               <button
                 disabled={
-                  page >= totalPages || isLoadingTasks || totalPages === 0
+                  page >= totalPages || isLoadingTasks || isMoving || totalPages === 0
                 }
                 onClick={() => setPage((current) => current + 1)}
                 className="rounded-lg border border-slate-200 p-2 text-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
@@ -726,7 +873,7 @@ export default function TasksPage() {
 
         {isCreateOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-            <div className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl">
+            <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
               <div className="mb-6 flex items-center justify-between">
                 <div>
                   <h2 className="text-xl font-bold text-slate-900">
@@ -749,6 +896,10 @@ export default function TasksPage() {
               </div>
 
               <form onSubmit={handleCreateTask} className="space-y-4">
+                <div>
+                  <label htmlFor="create-task-title" className="mb-1 block text-sm font-medium text-slate-700">Task Title *</label>
+                  <input id="create-task-title" required minLength={3} maxLength={200} value={formData.title} onChange={(event) => setFormData((current) => ({ ...current, title: event.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700" />
+                </div>
                 <TaskDescriptionFields
                   descriptions={formData.descriptions}
                   onChange={(descriptions) =>
@@ -773,7 +924,7 @@ export default function TasksPage() {
                           status: event.target.value as TaskStatus,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm"
+                      className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
                     >
                       <option value="TODO">To Do</option>
                       <option value="IN_PROGRESS">In Progress</option>
@@ -793,7 +944,7 @@ export default function TasksPage() {
                           priority: event.target.value as TaskPriority,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm"
+                      className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
                     >
                       <option value="LOW">Low</option>
                       <option value="MEDIUM">Medium</option>
@@ -817,34 +968,26 @@ export default function TasksPage() {
                           : null,
                       })
                     }
-                    className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm"
+                    className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
                   />
                 </div>
 
-                {user.role === "ADMIN" && (
-                  <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700">
-                      Assign To
-                    </label>
-                    <select
-                      value={formData.assignee_id ?? ""}
-                      onChange={(event) =>
-                        setFormData({
-                          ...formData,
-                          assignee_id: event.target.value || null,
-                        })
-                      }
-                      className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm"
-                    >
-                      <option value="">Unassigned</option>
-                      {teamMembers.map((member) => (
-                        <option key={member.id} value={member.id}>
-                          {member.full_name} ({member.role})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                <div>
+                  <label htmlFor="create-assignee" className="mb-1 block text-sm font-medium text-slate-700">Assign To</label>
+                  <select
+                    id="create-assignee"
+                    disabled={isSaving}
+                    value={formData.assignee_id ?? ""}
+                    onChange={(event) => setFormData((current) => ({ ...current, assignee_id: event.target.value || null }))}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700 disabled:bg-slate-100"
+                  >
+                    <option value="">Unassigned</option>
+                    <option value={user.id}>{user.full_name} (Me)</option>
+                    {user.role === "ADMIN" && teamMembers.filter((member) => member.is_active && member.id !== user.id).map((member) => (
+                      <option key={member.id} value={member.id}>{member.full_name} ({member.role})</option>
+                    ))}
+                  </select>
+                </div>
 
                 {createError && (
                   <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
@@ -856,7 +999,7 @@ export default function TasksPage() {
                   <button
                     type="button"
                     onClick={() => setIsCreateOpen(false)}
-                    className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                    className="rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
                   >
                     Cancel
                   </button>
@@ -914,7 +1057,7 @@ export default function TasksPage() {
                         title: event.target.value,
                       })
                     }
-                    className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+                    className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
                   />
                 </div>
 
@@ -942,7 +1085,7 @@ export default function TasksPage() {
                           status: event.target.value as TaskStatus,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm"
+                      className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
                     >
                       <option value="TODO">To Do</option>
                       <option value="IN_PROGRESS">In Progress</option>
@@ -962,7 +1105,7 @@ export default function TasksPage() {
                           priority: event.target.value as TaskPriority,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm"
+                      className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
                     >
                       <option value="LOW">Low</option>
                       <option value="MEDIUM">Medium</option>
@@ -986,34 +1129,29 @@ export default function TasksPage() {
                           : null,
                       })
                     }
-                    className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm"
+                    className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
                   />
                 </div>
 
-                {user.role === "ADMIN" && (
-                  <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700">
-                      Assign To
-                    </label>
-                    <select
-                      value={editFormData.assignee_id ?? ""}
-                      onChange={(event) =>
-                        setEditFormData({
-                          ...editFormData,
-                          assignee_id: event.target.value || null,
-                        })
-                      }
-                      className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm"
-                    >
-                      <option value="">Unassigned</option>
-                      {teamMembers.map((member) => (
-                        <option key={member.id} value={member.id}>
-                          {member.full_name} ({member.role})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                <div>
+                  <label htmlFor="edit-assignee" className="mb-1 block text-sm font-medium text-slate-700">Assign To</label>
+                  <select
+                    id="edit-assignee"
+                    disabled={isSaving || !canChangeEditAssignment}
+                    value={editFormData.assignee_id ?? ""}
+                    onChange={(event) => setEditFormData((current) => ({ ...current, assignee_id: event.target.value || null }))}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700 disabled:bg-slate-100"
+                  >
+                    <option value="">Unassigned</option>
+                    <option value={user.id}>{user.full_name} (Me)</option>
+                    {user.role === "ADMIN" && teamMembers.filter((member) => member.is_active && member.id !== user.id).map((member) => (
+                      <option key={member.id} value={member.id}>{member.full_name} ({member.role})</option>
+                    ))}
+                    {editFormData.assignee_id && editFormData.assignee_id !== user.id && !(user.role === "ADMIN" && teamMembers.some((member) => member.is_active && member.id === editFormData.assignee_id)) && (
+                      <option value={editFormData.assignee_id}>{teamMembers.find((member) => member.id === editFormData.assignee_id)?.full_name ?? "Assigned user"}</option>
+                    )}
+                  </select>
+                </div>
 
                 {editError && (
                   <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
@@ -1025,7 +1163,7 @@ export default function TasksPage() {
                   <button
                     type="button"
                     onClick={() => setIsEditOpen(false)}
-                    className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                    className="rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
                   >
                     Cancel
                   </button>
