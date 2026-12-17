@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.database import Base
 
 if TYPE_CHECKING:
+    from app.models.task_attachment import TaskAttachment
     from app.models.task_description import TaskDescription
     from app.models.user import User
 
@@ -42,6 +43,12 @@ class Task(Base):
     description: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
+    )
+
+    attachments: Mapped[list[TaskAttachment]] = relationship(
+        back_populates="task",
+        passive_deletes="all",
+        order_by="TaskAttachment.created_at",
     )
 
     status: Mapped[TaskStatus] = mapped_column(

@@ -6,6 +6,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.task import Task, TaskPriority, TaskStatus
+from app.models.task_attachment import TaskAttachment
 from app.models.task_description import TaskDescription
 from app.models.user import User, UserRole
 
@@ -355,7 +356,7 @@ def delete_task(
     db: Session,
     task_id: UUID,
 ) -> None:
-    """Delete a task and its associated descriptions."""
+    """Delete a task without leaving orphaned attachments."""
 
     try:
         task = get_task(
@@ -363,6 +364,21 @@ def delete_task(
             task_id,
             for_update=True,
         )
+
+        attachment_count = db.scalar(
+            select(func.count())
+            .select_from(TaskAttachment)
+            .where(TaskAttachment.task_id == task_id)
+        ) or 0
+
+        if attachment_count > 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "This task contains attachments. "
+                    "Delete its attachments before deleting the task."
+                ),
+            )
 
         db.delete(task)
         db.commit()

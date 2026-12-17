@@ -27,3 +27,6 @@ build/
 .idea/
 
 .vs/
+# Attachment storage
+/backend/uploads/
+/uploads/

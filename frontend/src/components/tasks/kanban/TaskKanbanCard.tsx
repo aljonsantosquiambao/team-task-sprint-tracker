@@ -8,10 +8,12 @@ import {
     CalendarDays,
     GripVertical,
     Pencil,
+    EllipsisVertical,
     Trash2,
     UserRound,
     UserPlus,
     AlertCircle,
+    Paperclip,
 } from "lucide-react";
 
 import type {
@@ -64,7 +66,6 @@ export default function TaskKanbanCard({
     disabled = false,
     onEdit,
     onDelete,
-    onStatusChange,
 }: TaskKanbanCardProps) {
     const {
         attributes,
@@ -97,7 +98,15 @@ export default function TaskKanbanCard({
         };
     }, []);
 
+    const actionsDisabled = disabled || isDragging;
     const descriptions = getDescriptions(task);
+
+    const attachmentCount = task.attachment_count;
+
+    const hasAttachmentCount =
+        typeof attachmentCount === "number" &&
+        Number.isSafeInteger(attachmentCount) &&
+        attachmentCount >= 0;
 
     const dueDate = task.due_date
         ? new Date(task.due_date)
@@ -136,25 +145,76 @@ export default function TaskKanbanCard({
                     {task.priority}
                 </span>
 
-                {canEdit && (
-                    <button
-                        ref={setActivatorNodeRef}
-                        type="button"
-                        disabled={disabled}
-                        {...attributes}
-                        {...listeners}
-                        title="Drag task"
-                        aria-label={`Drag ${task.title}`}
-                        className="touch-none cursor-grab rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-blue-500 active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                        <GripVertical size={19} />
-                    </button>
-                )}
+                <div className="flex shrink-0 items-center gap-1">
+                    {canEdit && (
+                        <button type="button" disabled={actionsDisabled}
+                            onClick={() => onEdit(task)} title="Edit task"
+                            aria-label={`Edit ${task.title}`}
+                            className="rounded-lg p-2 text-slate-500 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-40">
+                            <Pencil size={16} />
+                        </button>
+                    )}
+                    {(canEdit || canDelete) && (
+                        <details className="relative" onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                                event.currentTarget.open = false;
+                                event.currentTarget.querySelector("summary")?.focus();
+                            }
+                        }}>
+                            <summary aria-label={`Actions for ${task.title}`}
+                                className="flex cursor-pointer list-none rounded-lg p-2 text-slate-500 hover:bg-slate-100 [&::-webkit-details-marker]:hidden">
+                                <EllipsisVertical size={16} />
+                            </summary>
+                            <div className="absolute right-0 z-20 mt-1 w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                                {canEdit && (
+                                    <button type="button" disabled={actionsDisabled}
+                                        onClick={(event) => {
+                                            event.currentTarget.closest("details")?.removeAttribute("open");
+                                            onEdit(task);
+                                        }}
+                                        className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs hover:bg-blue-50 disabled:opacity-40">
+                                        <Pencil size={14} /> Edit task
+                                    </button>
+                                )}
+                                {canDelete && (
+                                    <button type="button" disabled={actionsDisabled}
+                                        onClick={(event) => {
+                                            event.currentTarget.closest("details")?.removeAttribute("open");
+                                            onDelete(task.id);
+                                        }}
+                                        className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs text-red-600 hover:bg-red-50 disabled:opacity-40">
+                                        <Trash2 size={14} /> Delete task
+                                    </button>
+                                )}
+                            </div>
+                        </details>
+                    )}
+                    {canEdit && (
+                        <button
+                            ref={setActivatorNodeRef}
+                            type="button"
+                            disabled={disabled}
+                            {...attributes}
+                            {...listeners}
+                            title="Drag task"
+                            aria-label={`Drag ${task.title}`}
+                            className="touch-none cursor-grab rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-blue-500 active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                            <GripVertical size={19} />
+                        </button>
+                    )}
+                </div>
             </div>
 
             {/* Task title */}
             <h3 className="break-words text-sm font-semibold leading-relaxed text-slate-900">
-                {task.title}
+                {canEdit ? (
+                    <button type="button" disabled={actionsDisabled}
+                        onClick={() => onEdit(task)}
+                        className="max-w-full break-words text-left text-blue-700 hover:underline disabled:opacity-50">
+                        {task.title}
+                    </button>
+                ) : task.title}
             </h3>
 
             {/* Multiple task descriptions */}
@@ -204,6 +264,33 @@ export default function TaskKanbanCard({
                 </span>
             </div>
 
+            {/* Attachment count indicator */}
+            {hasAttachmentCount && (
+                <div
+                    className={`mt-3 flex items-center gap-2 text-xs ${attachmentCount > 0
+                            ? "font-medium text-blue-600"
+                            : "text-slate-500"
+                        }`}
+                    title={`${attachmentCount} ${attachmentCount === 1
+                            ? "attachment"
+                            : "attachments"
+                        }`}
+                >
+                    <Paperclip
+                        size={15}
+                        className="shrink-0"
+                        aria-hidden="true"
+                    />
+
+                    <span>
+                        {attachmentCount}{" "}
+                        {attachmentCount === 1
+                            ? "attachment"
+                            : "attachments"}
+                    </span>
+                </div>
+            )}
+
             {/* Overdue indicator */}
             {isOverdue && (
                 <div className="mt-2 flex items-center gap-1.5 rounded-md bg-red-50 px-2 py-1.5 text-xs font-medium text-red-700">
@@ -235,39 +322,9 @@ export default function TaskKanbanCard({
                     </span>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1">
-                    {canEdit && (
-                        <button
-                            type="button"
-                            disabled={disabled}
-                            onClick={() => onEdit(task)}
-                            title="Edit task"
-                            aria-label={`Edit ${task.title}`}
-                            className="rounded-lg p-2 text-slate-500 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-40"
-                        >
-                            <Pencil size={16} />
-                        </button>
-                    )}
-
-                    {canDelete && (
-                        <button
-                            type="button"
-                            disabled={disabled}
-                            onClick={() => onDelete(task.id)}
-                            title="Delete task"
-                            aria-label={`Delete ${task.title}`}
-                            className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
-                        >
-                            <Trash2 size={16} />
-                        </button>
-                    )}
-
-                    {!canEdit && !canDelete && (
-                        <span className="text-xs text-slate-500">
-                            View only
-                        </span>
-                    )}
-                </div>
+                {!canEdit && !canDelete && (
+                    <span className="text-xs text-slate-500">View only</span>
+                )}
             </div>
 
             {canAssignToMe && (

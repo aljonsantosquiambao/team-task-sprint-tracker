@@ -1,19 +1,24 @@
-
-services:
+﻿services:
   db:
     image: postgres:16
     container_name: task_tracker_db
     restart: unless-stopped
+
     environment:
-      POSTGRES_DB: task_tracker
-      POSTGRES_USER: task_admin
-      POSTGRES_PASSWORD: task_password_2026
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
+
     volumes:
       - postgres_data:/var/lib/postgresql/data
+
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U task_admin -d task_tracker"]
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
       interval: 5s
       timeout: 5s
       retries: 5
@@ -23,29 +28,100 @@ services:
     image: task-tracker-backend
     container_name: task_tracker_backend
     restart: unless-stopped
+
     env_file:
       - ./backend/.env
+
     environment:
-      DATABASE_URL: postgresql+psycopg://task_admin:task_password_2026@db:5432/task_tracker
+      DATABASE_URL: ${APP_DATABASE_URL:?APP_DATABASE_URL is required}
+      STORAGE_PROVIDER: local
+      ATTACHMENT_STORAGE_PATH: /app/uploads/attachments
+      ATTACHMENT_MAX_FILE_SIZE: "10485760"
+      ATTACHMENT_MAX_FILES_PER_TASK: "10"
+
     ports:
       - "8000:8000"
+
+    volumes:
+      - task_attachments_data:/app/uploads/attachments
+
     depends_on:
       db:
         condition: service_healthy
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+    command: >
+      sh -c "alembic upgrade head &&
+      exec uvicorn app.main:app
+      --host 0.0.0.0
+      --port 8000"
+
+  backend-test:
+    image: task-tracker-backend
+
+    profiles:
+      - test
+
+    restart: "no"
+
+    environment:
+      DATABASE_URL: ${TEST_DATABASE_URL:-}
+      SECRET_KEY: ${TEST_SECRET_KEY:-}
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: "30"
+
+      RESEND_API_KEY: ""
+      EMAIL_FROM: test@example.invalid
+      FRONTEND_URL: http://localhost:3000
+
+      OTP_SECRET_KEY: ${TEST_OTP_SECRET_KEY:-}
+
+      STORAGE_PROVIDER: disabled
+      ATTACHMENT_STORAGE_PATH: /tmp/test-attachments
+      ATTACHMENT_MAX_FILE_SIZE: "10485760"
+      ATTACHMENT_MAX_FILES_PER_TASK: "10"
+      ATTACHMENT_RECONCILIATION_CLEANUP_ENABLED: "false"
+
+    volumes:
+      - ./backend/tests:/app/tests:ro
+
+    tmpfs:
+      - /tmp/test-attachments
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    command:
+      - python
+      - -m
+      - pytest
+      - tests
+      - -v
+      - --tb=short
+      - -x
 
   frontend:
     build:
       context: ./frontend
       args:
         NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+
     image: task-tracker-frontend
     container_name: task_tracker_frontend
     restart: unless-stopped
+
     ports:
       - "3000:3000"
+
     depends_on:
       - backend
 
 volumes:
   postgres_data:
+  task_attachments_data:

@@ -1,3 +1,4 @@
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -5,8 +6,13 @@ from app.api.auth import router as auth_router
 from app.api.dashboard import router as dashboard_router
 from app.api.report_history import router as report_history_router
 from app.api.reports import router as reports_router
+from app.api.task_attachments import router as task_attachments_router
 from app.api.tasks import router as tasks_router
 from app.api.users import router as users_router
+from app.core.config import settings
+from app.middleware.request_size_limit import (
+    RequestSizeLimitMiddleware,
+)
 
 app = FastAPI(
     title="Team Task & Sprint Tracker API",
@@ -14,14 +20,16 @@ app = FastAPI(
     version="1.0.0",
 )
 
+# Protect attachment upload requests.
+app.add_middleware(
+    RequestSizeLimitMiddleware,
+    max_request_size=settings.attachment_max_request_size,
+)
+
 # Allow the Next.js frontend to communicate with FastAPI.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "https://team-task-sprint-tracker.vercel.app",
-    ],
+    allow_origins=settings.CORS_ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -39,6 +47,13 @@ app.include_router(
     tasks_router,
     prefix="/api/v1/tasks",
     tags=["Tasks"],
+)
+
+# Task attachment endpoints
+app.include_router(
+    task_attachments_router,
+    prefix="/api/v1/tasks",
+    tags=["Task Attachments"],
 )
 
 # Dashboard endpoints
