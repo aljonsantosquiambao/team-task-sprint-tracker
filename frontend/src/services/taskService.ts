@@ -16,6 +16,7 @@ export interface Task {
   created_by: string;
   created_at: string;
   updated_at: string;
+  attachment_count?: number | null;
 }
 
 export interface TaskCreate {
@@ -85,11 +86,18 @@ export const taskService = {
     return response.data.data;
   },
 
-  async createTask(payload: TaskCreate): Promise<Task> {
+  async createTask(
+    payload: TaskCreate,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<Task> {
     const response = await api.post<ApiResponse<Task>>(
       "/tasks/",
-      payload
+      payload,
+      {
+        signal: options.signal,
+      }
     );
+
     return response.data.data;
   },
 

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from app.models.auth_token import AuthToken
     from app.models.email_otp import EmailOtp
     from app.models.task import Task
+    from app.models.task_attachment import TaskAttachment
 
 
 class UserRole(str, enum.Enum):
@@ -153,4 +154,10 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
         passive_deletes=True,
+    )
+
+    uploaded_attachments: Mapped[list[TaskAttachment]] = relationship(
+        back_populates="uploader",
+        foreign_keys="TaskAttachment.uploaded_by",
+        passive_deletes="all",
     )

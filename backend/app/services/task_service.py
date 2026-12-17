@@ -1,4 +1,3 @@
-
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -7,6 +6,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.task import Task, TaskPriority, TaskStatus
+from app.models.task_attachment import TaskAttachment
 from app.models.task_description import TaskDescription
 from app.models.user import User, UserRole
 
@@ -95,10 +95,17 @@ def create_task(
 
     assignee_id = task_data.get("assignee_id")
 
-    if current_user.role != UserRole.ADMIN and assignee_id is not None:
+    is_admin = current_user.role == UserRole.ADMIN
+
+    # Members may create unassigned or self-assigned tasks.
+    if (
+        not is_admin
+        and assignee_id is not None
+        and assignee_id != current_user.id
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only administrators can assign tasks",
+            detail="Members can only assign tasks to themselves",
         )
 
     validate_assignee(db, assignee_id)
@@ -243,14 +250,40 @@ def update_task(
 
         is_admin = current_user.role == UserRole.ADMIN
 
+        # Enforce member assignment permissions.
         if not is_admin and "assignee_id" in update_data:
-            if update_data["assignee_id"] != task.assignee_id:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Only administrators can change task assignments",
+            requested_assignee_id = update_data["assignee_id"]
+
+            if requested_assignee_id == task.assignee_id:
+                # No assignment change requested.
+                update_data.pop("assignee_id")
+
+            else:
+                is_creator = task.created_by == current_user.id
+
+                # Members can assign their own unassigned tasks
+                # to themselves.
+                can_self_assign = (
+                    is_creator
+                    and task.assignee_id is None
+                    and requested_assignee_id == current_user.id
                 )
 
-            update_data.pop("assignee_id")
+                # Members can unassign their own self-assigned tasks.
+                can_self_unassign = (
+                    is_creator
+                    and task.assignee_id == current_user.id
+                    and requested_assignee_id is None
+                )
+
+                if not (can_self_assign or can_self_unassign):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=(
+                            "Members can only change assignments "
+                            "on their own unassigned or self-assigned tasks"
+                        ),
+                    )
 
         protected_non_nullable_fields = {
             "title",
@@ -265,7 +298,8 @@ def update_task(
                     detail=f"{field} cannot be null",
                 )
 
-        if is_admin and "assignee_id" in update_data:
+        # Validate both administrator and member assignments.
+        if "assignee_id" in update_data:
             validate_assignee(
                 db,
                 update_data["assignee_id"],
@@ -322,7 +356,7 @@ def delete_task(
     db: Session,
     task_id: UUID,
 ) -> None:
-    """Delete a task and its associated descriptions."""
+    """Delete a task without leaving orphaned attachments."""
 
     try:
         task = get_task(
@@ -330,6 +364,21 @@ def delete_task(
             task_id,
             for_update=True,
         )
+
+        attachment_count = db.scalar(
+            select(func.count())
+            .select_from(TaskAttachment)
+            .where(TaskAttachment.task_id == task_id)
+        ) or 0
+
+        if attachment_count > 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "This task contains attachments. "
+                    "Delete its attachments before deleting the task."
+                ),
+            )
 
         db.delete(task)
         db.commit()
