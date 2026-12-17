@@ -742,7 +742,7 @@ export default function TasksPage() {
     : null;
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-slate-50 text-slate-800 [color-scheme:light]">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-slate-200 bg-white p-6 lg:block">
         <div className="flex items-center gap-3">
           <div className="rounded-lg bg-blue-600 p-2 text-white">
@@ -856,24 +856,26 @@ export default function TasksPage() {
               <input
                 type="text"
                 disabled={isMoving}
+                aria-label="Search tasks"
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
                   setPage(1);
                 }}
                 placeholder="Search tasks..."
-                className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 placeholder:text-slate-400 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                className="w-full rounded-lg border border-slate-300 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 bg-white text-slate-800 placeholder:text-slate-500"
               />
             </div>
 
             <select
               disabled={isMoving}
+              aria-label="Filter by status"
               value={statusFilter}
               onChange={(event) => {
                 setStatusFilter(event.target.value);
                 setPage(1);
               }}
-              className="rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+              className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-blue-500 bg-white text-slate-800 focus:ring-2 focus:ring-blue-100"
             >
               <option value="">All Statuses</option>
               <option value="TODO">To Do</option>
@@ -883,12 +885,13 @@ export default function TasksPage() {
 
             <select
               disabled={isMoving}
+              aria-label="Filter by priority"
               value={priorityFilter}
               onChange={(event) => {
                 setPriorityFilter(event.target.value);
                 setPage(1);
               }}
-              className="rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+              className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-blue-500 bg-white text-slate-800 focus:ring-2 focus:ring-blue-100"
             >
               <option value="">All Priorities</option>
               <option value="LOW">Low</option>
@@ -899,12 +902,13 @@ export default function TasksPage() {
             {user.role === "ADMIN" && (
               <select
                 disabled={isMoving}
+                aria-label="Filter by assignee"
                 value={assigneeFilter}
                 onChange={(event) => {
                   setAssigneeFilter(event.target.value);
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+                className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-blue-500 bg-white text-slate-800 focus:ring-2 focus:ring-blue-100"
               >
                 <option value="">All Assignees</option>
                 {teamMembers.map((member) => (
@@ -1049,6 +1053,7 @@ export default function TasksPage() {
                         </td>
 
                         <td className="px-4 py-4">
+                          <div className="flex flex-wrap items-center gap-2">
                           {canAssignToMe(task) && (
                             <button
                               type="button"
@@ -1065,29 +1070,34 @@ export default function TasksPage() {
                             task.created_by === user.id ||
                             task.assignee_id === user.id) && (
                               <button
+                                type="button"
                                 disabled={isMoving || isSaving}
                                 onClick={() => openEditDialog(task)}
                                 title="Edit task"
-                                className="rounded-lg p-2 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+                                aria-label="Edit task"
+                                className="rounded-lg p-2 text-slate-600 hover:bg-blue-50 hover:text-blue-600"
                               >
                                 <Pencil size={17} />
                               </button>
                             )}
                           {user.role === "ADMIN" && (
                             <button
+                              type="button"
                               disabled={isMoving || isSaving}
                               onClick={() => handleDelete(task.id)}
                               title="Delete task"
-                              className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                              aria-label="Delete task"
+                              className="rounded-lg p-2 text-slate-600 hover:bg-red-50 hover:text-red-600"
                             >
                               <Trash2 size={17} />
                             </button>
                           )}
                           {!canEditTask(task) && (
-                            <span className="text-xs text-slate-400">
+                            <span className="text-xs text-slate-500">
                               View only
                             </span>
                           )}
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -1157,7 +1167,7 @@ export default function TasksPage() {
                   <fieldset disabled={isSaving || !!createdTaskId || createUncertain} className="min-w-0 space-y-4">
                 <div>
                   <label htmlFor="create-task-title" className="mb-1 block text-sm font-medium text-slate-700">Task Title *</label>
-                  <input id="create-task-title" required minLength={3} maxLength={200} value={formData.title} onChange={(event) => setFormData((current) => ({ ...current, title: event.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700" />
+                  <input id="create-task-title" placeholder="Enter task title" required minLength={3} maxLength={200} value={formData.title} onChange={(event) => setFormData((current) => ({ ...current, title: event.target.value }))} className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
                 </div>
                 <TaskDescriptionFields
                   descriptions={formData.descriptions}
@@ -1183,7 +1193,7 @@ export default function TasksPage() {
                           status: event.target.value as TaskStatus,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
+                      className="w-full rounded-lg border border-slate-300 bg-white text-slate-800 px-4 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                     >
                       <option value="TODO">To Do</option>
                       <option value="IN_PROGRESS">In Progress</option>
@@ -1203,7 +1213,7 @@ export default function TasksPage() {
                           priority: event.target.value as TaskPriority,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
+                      className="w-full rounded-lg border border-slate-300 bg-white text-slate-800 px-4 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                     >
                       <option value="LOW">Low</option>
                       <option value="MEDIUM">Medium</option>
@@ -1227,7 +1237,7 @@ export default function TasksPage() {
                           : null,
                       })
                     }
-                    className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
+                    className="w-full rounded-lg border border-slate-300 bg-white text-slate-800 px-4 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   />
                 </div>
 
@@ -1238,7 +1248,7 @@ export default function TasksPage() {
                     disabled={isSaving}
                     value={formData.assignee_id ?? ""}
                     onChange={(event) => setFormData((current) => ({ ...current, assignee_id: event.target.value || null }))}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700 disabled:bg-slate-100"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-800 disabled:bg-slate-100 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   >
                     <option value="">Unassigned</option>
                     <option value={user.id}>{user.full_name} (Me)</option>
@@ -1330,7 +1340,7 @@ export default function TasksPage() {
                           title: event.target.value,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+                      className="w-full rounded-lg border border-slate-300 bg-white text-slate-800 px-4 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                     />
                   </div>
 
@@ -1358,7 +1368,7 @@ export default function TasksPage() {
                             status: event.target.value as TaskStatus,
                           })
                         }
-                        className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
+                        className="w-full rounded-lg border border-slate-300 bg-white text-slate-800 px-4 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       >
                         <option value="TODO">To Do</option>
                         <option value="IN_PROGRESS">In Progress</option>
@@ -1378,7 +1388,7 @@ export default function TasksPage() {
                             priority: event.target.value as TaskPriority,
                           })
                         }
-                        className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
+                        className="w-full rounded-lg border border-slate-300 bg-white text-slate-800 px-4 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       >
                         <option value="LOW">Low</option>
                         <option value="MEDIUM">Medium</option>
@@ -1402,7 +1412,7 @@ export default function TasksPage() {
                             : null,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-4 py-2.5 text-sm"
+                      className="w-full rounded-lg border border-slate-300 bg-white text-slate-800 px-4 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                     />
                   </div>
 
@@ -1413,7 +1423,7 @@ export default function TasksPage() {
                       disabled={isSaving || !canChangeEditAssignment}
                       value={editFormData.assignee_id ?? ""}
                       onChange={(event) => setEditFormData((current) => ({ ...current, assignee_id: event.target.value || null }))}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700 disabled:bg-slate-100"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-800 disabled:bg-slate-100 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                     >
                       <option value="">Unassigned</option>
                       <option value={user.id}>{user.full_name} (Me)</option>
